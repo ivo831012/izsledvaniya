@@ -10,7 +10,10 @@ enum class Sys(val title: String, val icon: String) {
     THYROID("Щитовидна", "thyroid"),
     SUGAR("Захар", "cube"),
     IRON("Желязо", "gem"),
-    INFLAM("Възпаление", "flame")
+    INFLAM("Възпаление", "flame"),
+    HORMONES("Хормони", "wave"),
+    MINERALS("Минерали", "diamond"),
+    OTHER("Други", "dots")
 }
 
 /** One lab marker the app knows: how labs write it, where it belongs and what it means. */
@@ -127,10 +130,53 @@ object Markers {
         Marker("crp", "CRP", Sys.INFLAM, "mg/L", listOf("c-реактивен протеин", "с-реактивен протеин", "hs-crp", "crp", "срп"),
             "Белтък, който се вдига бързо при възпаление или инфекция.", "", "Висок CRP значи, че някъде в тялото има възпаление."),
         Marker("esr", "СУЕ", Sys.INFLAM, "mm/h", listOf("скорост на утаяване", "суе", "esr"),
-            "Колко бързо се утаяват червените клетки. Бавен показател за възпаление.")
+            "Колко бързо се утаяват червените клетки. Бавен показател за възпаление."),
+        // Още от бланките
+        Marker("mpv", "Среден обем на тромбоцит", Sys.BLOOD, "fL", listOf("среден обем на тромбоцит", "mpv"),
+            "Колко големи са тромбоцитите."),
+        Marker("pdw", "Разпределение на тромбоцитите", Sys.BLOOD, "%", listOf("pdw"), "Колко различни по размер са тромбоцитите."),
+        Marker("fib", "Фибриноген", Sys.BLOOD, "g/L", listOf("фибриноген", "fibrinogen"), "Белтък за съсирването на кръвта, вдига се и при възпаление."),
+        Marker("inr", "INR", Sys.BLOOD, "", listOf("inr"), "Колко бързо се съсирва кръвта. Важен при разреждащи лекарства."),
+        Marker("pt", "Протромбиново време", Sys.BLOOD, "s", listOf("протромбиново време", "пв", "pt"), "Времето за съсирване на кръвта."),
+        Marker("aptt", "АПТТ", Sys.BLOOD, "s", listOf("аптв", "aptt", "апттв"), "Друг тест за съсирването на кръвта."),
+        Marker("ddim", "D-димер", Sys.BLOOD, "mg/L", listOf("d-димер", "д-димер", "d-dimer", "d-dimer"), "Показва дали в тялото се разграждат съсиреци."),
+        Marker("nonhdl", "Не-HDL холестерол", Sys.HEART, "mmol/L", listOf("не-hdl", "non-hdl"), "Всички „лоши“ видове холестерол заедно."),
+        Marker("bild", "Директен билирубин", Sys.LIVER, "µmol/L", listOf("директен билирубин", "билирубин директен", "билирубин свързан", "d-bil"),
+            "Частта от билирубина, която черният дроб вече е преработил."),
+        Marker("ldh", "ЛДХ", Sys.OTHER, "U/L", listOf("лдх", "ldh", "лактатдехидрогеназа"), "Ензим от много тъкани — вдига се при увреждане на клетки."),
+        Marker("ck", "Креатинкиназа", Sys.OTHER, "U/L", listOf("креатинкиназа", "креатинфосфокиназа", "ck", "cpk", "кк"), "Ензим от мускулите. Вдига се след тренировка или травма."),
+        Marker("amy", "Амилаза", Sys.OTHER, "U/L", listOf("алфа-амилаза", "амилаза", "amylase"), "Ензим от задстомашната жлеза и слюнката."),
+        Marker("lip", "Липаза", Sys.OTHER, "U/L", listOf("липаза", "lipase"), "Ензим на задстомашната жлеза."),
+        Marker("ca", "Калций", Sys.MINERALS, "mmol/L", listOf("общ калций", "калций", "calcium"), "Минералът на костите, важен и за мускулите и нервите."),
+        Marker("mg", "Магнезий", Sys.MINERALS, "mmol/L", listOf("магнезий", "magnesium"), "Минерал за мускулите, нервите и съня."),
+        Marker("p", "Фосфор", Sys.MINERALS, "mmol/L", listOf("неорганичен фосфор", "фосфор", "phosphorus"), "Минерал, който работи заедно с калция."),
+        Marker("cl", "Хлориди", Sys.MINERALS, "mmol/L", listOf("хлориди", "хлор", "chloride"), "Солите, които държат водния баланс."),
+        Marker("zn", "Цинк", Sys.MINERALS, "µmol/L", listOf("цинк", "zinc"), "Минерал за имунитета, кожата и косата."),
+        Marker("trf", "Трансферин", Sys.IRON, "g/L", listOf("трансферин", "transferrin"), "Белтъкът, който носи желязото в кръвта."),
+        Marker("tsat", "Насищане на трансферина", Sys.IRON, "%", listOf("насищане на трансферин", "сатурация", "tsat"), "Каква част от трансферина носи желязо."),
+        Marker("hcy", "Хомоцистеин", Sys.HEART, "µmol/L", listOf("хомоцистеин", "homocysteine"), "Аминокиселина — високата натоварва съдовете. Зависи от B12 и фолиевата киселина."),
+        Marker("prl", "Пролактин", Sys.HORMONES, "mIU/L", listOf("пролактин", "prolactin", "prl"), "Хормон от хипофизата."),
+        Marker("testo", "Тестостерон", Sys.HORMONES, "nmol/L", listOf("тестостерон общ", "общ тестостерон", "тестостерон", "testosterone"), "Мъжкият полов хормон, важен и за енергията и мускулите."),
+        Marker("e2", "Естрадиол", Sys.HORMONES, "pmol/L", listOf("естрадиол", "estradiol", "e2"), "Основният женски полов хормон."),
+        Marker("prog", "Прогестерон", Sys.HORMONES, "nmol/L", listOf("прогестерон", "progesterone"), "Хормон, свързан с цикъла и бременността."),
+        Marker("lh", "ЛХ", Sys.HORMONES, "IU/L", listOf("лутеинизиращ хормон", "лх", "lh"), "Хормон от хипофизата, който управлява половите жлези."),
+        Marker("fsh", "ФСХ", Sys.HORMONES, "IU/L", listOf("фоликулостимулиращ хормон", "фсх", "fsh"), "Хормон от хипофизата, който управлява половите жлези."),
+        Marker("cort", "Кортизол", Sys.HORMONES, "nmol/L", listOf("кортизол", "cortisol"), "Хормонът на стреса. Най-висок е сутрин."),
+        Marker("pth", "Паратхормон", Sys.MINERALS, "pmol/L", listOf("паратхормон", "птх", "pth", "ipth"), "Хормонът, който управлява калция в кръвта."),
+        Marker("tpo", "Анти-ТПО", Sys.THYROID, "IU/mL", listOf("анти-тпо", "anti-tpo", "атпо", "a-tpo", "тпо ат"), "Антитела срещу щитовидната жлеза."),
+        Marker("atg", "Анти-ТГ", Sys.THYROID, "IU/mL", listOf("анти-тг", "anti-tg", "атг", "a-tg"), "Други антитела срещу щитовидната жлеза."),
+        Marker("psa", "PSA", Sys.OTHER, "ng/mL", listOf("общ psa", "tpsa", "psa", "пса"), "Белтък от простатата. Следи се при мъже след 50."),
+        Marker("rf", "Ревматоиден фактор", Sys.INFLAM, "IU/mL", listOf("ревматоиден фактор", "rf"), "Антитяло, което се търси при болки в ставите."),
+        Marker("aso", "АСО", Sys.INFLAM, "IU/mL", listOf("антистрептолизин", "асо", "aslo", "aso"), "Показва скорошна стрептококова инфекция."),
+        Marker("ige", "Общ IgE", Sys.INFLAM, "IU/mL", listOf("общ ige", "ige"), "Антитела, свързани с алергиите.")
     )
 
     val byId: Map<String, Marker> = all.associateBy { it.id }
+
+    /** Values the app does not know yet keep the lab's own name, under an id like "x:име". */
+    fun isCustom(id: String) = id.startsWith("x:")
+    fun nameOf(id: String): String = byId[id]?.name ?: id.removePrefix("x:").replaceFirstChar { it.uppercase() }
+    fun sysOf(id: String): Sys = byId[id]?.sys ?: Sys.OTHER
 
     /** Aliases, normalized and longest first, so "ldl-холестерол" wins over "холестерол". */
     val aliasIndex: List<Pair<String, Marker>> =

@@ -116,6 +116,12 @@ object Parser {
             val r = readRest(marker, rest, line) ?: continue
             found[marker.id] = r
         }
+        // Anything else that looks like "name  value  unit  low - high" is kept under the lab's own name.
+        for (line in lines) {
+            val n = Text.norm(line)
+            if (findMarker(n) != null) continue
+            readUnknown(line)?.let { r -> if (!found.containsKey(r.markerId)) found[r.markerId] = r }
+        }
         return ParsedSheet(found.values.toList(), detectDate(text), detectLab(text))
     }
 
@@ -142,6 +148,22 @@ object Parser {
         // Case is lost in normalizing: "G/l" (cells) and "g/l" (grams) look the same, so trust the marker's own unit.
         val u = if (unit.equals(marker.unit, ignoreCase = true)) marker.unit else prettyUnit(unit).ifEmpty { marker.unit }
         return Reading(marker.id, value, u, lo, hi, raw)
+    }
+
+    private val genericRe = Regex("^\\s*([\\p{L}][\\p{L}0-9 ()/,.%+\\-]{2,60}?)\\s+(?:blood|serum|plasma|кръв|серум|плазма|урина|urine)?\\s*([<>]?\\s*$NUM)\\s+(\\S{1,12})?\\s*($NUM)\\s*[-–—]\\s*($NUM)", RegexOption.IGNORE_CASE)
+    private val junk = listOf("дата", "тел", "егн", "възраст", "id", "уин", "филиал", "шифър", "страница", "page", "лекар", "адрес", "№")
+
+    private fun readUnknown(line: String): Reading? {
+        val m = genericRe.find(line) ?: return null
+        var name = m.groupValues[1].trim().trimEnd('/', '-', ',', '.', ' ')
+        val low = name.lowercase()
+        if (junk.any { low.startsWith(it) } || name.count { it.isLetter() } < 3) return null
+        name = name.substringBefore("/").trim().ifEmpty { name }
+        val value = Text.num(m.groupValues[2].replace(Regex("[<>\\s]"), "")) ?: return null
+        val unit = m.groupValues[3].takeIf { it.isNotBlank() && !it.first().isDigit() }.orEmpty()
+        var lo = Text.num(m.groupValues[4]); var hi = Text.num(m.groupValues[5])
+        if (lo != null && hi != null && lo > hi) { val t = lo; lo = hi; hi = t }
+        return Reading("x:" + name.lowercase(), value, prettyUnit(unit.lowercase()).ifEmpty { unit }, lo, hi, line)
     }
 
     /** Units come back through the look-alike map; turn them back into readable Latin/Greek. */

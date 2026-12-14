@@ -58,11 +58,10 @@ fun SystemScreen(sys: Sys) {
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             readings.forEachIndexed { i, (r, _) -> RangeCard(r, Modifier.appear(i)) { focus = r.markerId } }
             focus?.let { id ->
-                val m = Markers.byId[id]
                 val hist = Store.history(pid, id)
-                if (m != null && hist.isNotEmpty()) {
-                    HistoryCard(m.name, hist)
-                    MeaningCard(m.name, hist.last().first, hist)
+                if (hist.isNotEmpty()) {
+                    HistoryCard(Markers.nameOf(id), hist)
+                    MeaningCard(Markers.nameOf(id), hist.last().first, hist)
                 }
             }
             Spacer(Modifier.height(24.dp))
@@ -97,7 +96,7 @@ fun HistoryCard(name: String, hist: List<Pair<Reading, LabTest>>) {
 
 @Composable
 fun MeaningCard(name: String, r: Reading, hist: List<Pair<Reading, LabTest>>) {
-    val m = Markers.byId[r.markerId] ?: return
+    val m = Markers.byId[r.markerId]
     val st = r.status()
     val trend = if (hist.size >= 3) {
         val v = hist.takeLast(3).map { it.first.value }
@@ -108,11 +107,11 @@ fun MeaningCard(name: String, r: Reading, hist: List<Pair<Reading, LabTest>>) {
         }
     } else ""
     val body = buildString {
-        append(m.about).append(' ')
+        append(m?.about ?: "Този показател го взех както е написан в резултата.").append(' ')
         append(trend)
         when (st) {
-            Status.LOW -> if (m.low.isNotEmpty()) append(m.low).append(' ')
-            Status.HIGH -> if (m.high.isNotEmpty()) append(m.high).append(' ')
+            Status.LOW -> if (!m?.low.isNullOrEmpty()) append(m!!.low).append(' ') else append("Стойността е под нормата на лабораторията. ")
+            Status.HIGH -> if (!m?.high.isNullOrEmpty()) append(m!!.high).append(' ') else append("Стойността е над нормата на лабораторията. ")
             else -> {}
         }
         if (st == Status.LOW || st == Status.HIGH) append("Покажи графиката на личния лекар.")
@@ -165,7 +164,7 @@ fun TestScreen(id: String) {
     val t = Store.tests.firstOrNull { it.id == id }
     if (t == null) { LaunchedEffect(Unit) { Ui.back() }; return }
     var confirm by remember { mutableStateOf(false) }
-    val groups = t.readings.groupBy { Markers.byId[it.markerId]?.sys }.toList().sortedBy { it.first?.ordinal ?: 99 }
+    val groups = t.readings.groupBy { Markers.sysOf(it.markerId) }.toList().sortedBy { it.first.ordinal }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
         ScreenTop(dateBg(t.date), "${t.lab} · ${t.readings.size} показателя · ${t.source}", action = {
             RoundButton(Ico.TRASH, "Изтрий", { confirm = true }, fg = C.redText)
@@ -185,8 +184,8 @@ fun TestScreen(id: String) {
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             var i = 0
             groups.forEach { (sys, rs) ->
-                T(sys?.title ?: "Други", 18.sp, 900, C.ink, Modifier.padding(top = 6.dp))
-                rs.forEach { r -> RangeCard(r, Modifier.appear(i++)) { sys?.let { Ui.go(Screen.System(it)) } } }
+                T(sys.title, 18.sp, 900, C.ink, Modifier.padding(top = 6.dp))
+                rs.forEach { r -> RangeCard(r, Modifier.appear(i++)) { Ui.go(Screen.System(sys)) } }
             }
             Spacer(Modifier.height(24.dp))
         }

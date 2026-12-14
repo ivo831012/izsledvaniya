@@ -111,9 +111,13 @@ object Ico {
     const val REFRESH = "M20 11a8 8 0 1 0 -2.3 5.7M20 5v6h-6"
     const val IMAGE = "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 8.5h0.01"
 
+    const val WAVE = "M3 12c2-5 4-5 6 0s4 5 6 0 4-5 6 0"
+    const val DIAMOND = "M12 3l7 7-7 11-7-11zM5 10h14"
+    const val DOTS = "M6 12h.01M12 12h.01M18 12h.01"
+
     fun forSys(icon: String) = when (icon) {
         "heart" -> HEART; "drop" -> DROP; "sun" -> SUN; "liver" -> LIVER; "kidney" -> KIDNEY
-        "thyroid" -> THYROID; "gem" -> GEM; "cube" -> CUBE; else -> FLAME
+        "thyroid" -> THYROID; "gem" -> GEM; "cube" -> CUBE; "wave" -> WAVE; "diamond" -> DIAMOND; "dots" -> DOTS; else -> FLAME
     }
 }
 

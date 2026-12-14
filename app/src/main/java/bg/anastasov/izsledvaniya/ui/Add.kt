@@ -453,7 +453,6 @@ fun parseDate(s: String): String? {
 
 @Composable
 private fun ReviewRow(r: Row4, modifier: Modifier, onDelete: () -> Unit) {
-    val m = Markers.byId[r.markerId]
     val v = r.value.replace(',', '.').toDoubleOrNull()
     val st = v?.let { bg.anastasov.izsledvaniya.data.Reading(r.markerId, it, r.unit, r.lo, r.hi, "").status() } ?: Status.UNKNOWN
     val bad = st == Status.LOW || st == Status.HIGH
@@ -463,7 +462,7 @@ private fun ReviewRow(r: Row4, modifier: Modifier, onDelete: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Column(Modifier.weight(1f)) {
-            T(m?.name ?: r.markerId, 15.sp, 700, C.ink, maxLines = 1)
+            T(Markers.nameOf(r.markerId), 15.sp, 700, C.ink, maxLines = 1)
             val range = when {
                 r.lo != null && r.hi != null -> "норма ${fmt(r.lo)}–${fmt(r.hi)}"
                 r.hi != null -> "норма до ${fmt(r.hi)}"

@@ -125,4 +125,27 @@ class ParserTest {
         assertEquals("12345678", s.user)
         assertEquals("9876543210", s.pass)
     }
+
+    @Test fun moreMarkersAndUnknownOnes() {
+        val t = """
+            Калций общ Serum 2.41 mmol/l 2.15 - 2.55
+            Билирубин директен Serum 3.1 µmol/l 0 - 5.1
+            Билирубин общ Serum 12 µmol/l 3 - 21
+            Пролактин Serum 310 mIU/l 86 - 324
+            Анти-ТПО Serum 12 IU/ml 0 - 34
+            Витамин B6 Serum 55 nmol/l 35 - 110
+            Дата на раждане 01.02.1980
+        """.trimIndent()
+        val by = Parser.parse(t).readings.associateBy { it.markerId }
+        assertEquals(2.41, by["ca"]!!.value, 1e-9)
+        assertEquals(3.1, by["bild"]!!.value, 1e-9)
+        assertEquals(12.0, by["bil"]!!.value, 1e-9)
+        assertEquals(310.0, by["prl"]!!.value, 1e-9)
+        assertEquals(12.0, by["tpo"]!!.value, 1e-9)
+        val b6 = by["x:витамин b6"]!!
+        assertEquals(55.0, b6.value, 1e-9)
+        assertEquals(35.0, b6.lo!!, 1e-9)
+        assertEquals(110.0, b6.hi!!, 1e-9)
+        assertEquals(6, by.size)
+    }
 }

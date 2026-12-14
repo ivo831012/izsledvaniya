@@ -39,7 +39,7 @@ class SysSummary(val sys: Sys, val readings: List<Pair<Reading, LabTest>>) {
     val okCount = readings.count { it.first.status() == Status.OK }
     val isBad get() = bad.isNotEmpty()
     val note: String get() = when {
-        bad.size == 1 -> { val r = bad[0].first; (if (r.status() == Status.LOW) "Ниско: " else "Високо: ") + (Markers.byId[r.markerId]?.name ?: "") }
+        bad.size == 1 -> { val r = bad[0].first; (if (r.status() == Status.LOW) "Ниско: " else "Високо: ") + Markers.nameOf(r.markerId) }
         bad.size > 1 -> "${bad.size} за внимание"
         known == 0 -> "${readings.size} без норма"
         else -> "$okCount от $known в норма"
@@ -50,7 +50,7 @@ class SysSummary(val sys: Sys, val readings: List<Pair<Reading, LabTest>>) {
 fun summaries(profileId: String): List<SysSummary> {
     val latest = Store.latest(profileId)
     return Sys.entries.mapNotNull { s ->
-        val rs = latest.values.filter { Markers.byId[it.first.markerId]?.sys == s }
+        val rs = latest.values.filter { Markers.sysOf(it.first.markerId) == s }
         if (rs.isEmpty()) null else SysSummary(s, rs)
     }.sortedBy { if (it.isBad) 0 else 1 }
 }
