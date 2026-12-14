@@ -20,7 +20,7 @@ object Labs {
     private fun js(s: String) = "'" + s.replace("\\", "\\\\").replace("'", "\\'") + "'"
 
     /** Fills the first visible user field and the password on the page, firing the events modern sites listen to. */
-    fun fillScript(user: String, pass: String): String = """
+    fun fillScript(user: String, pass: String, submit: Boolean = false): String = """
         (function(){
           function vis(e){var r=e.getBoundingClientRect();return r.width>0&&r.height>0&&!e.disabled&&!e.readOnly;}
           function set(e,v){var p=Object.getPrototypeOf(e);var d=Object.getOwnPropertyDescriptor(p,'value');
@@ -34,6 +34,20 @@ object Labs {
           if(!u)u=txt[0];
           if(u)set(u,${js(user)});
           if(pw)set(pw,${js(pass)});
+          // Log in by itself once per visit; a wrong password must not loop.
+          if(${submit}&&u&&pw&&${js(user)}.length&&${js(pass)}.length){
+            var key='izs-login-'+location.host;
+            if(!sessionStorage.getItem(key)){
+              sessionStorage.setItem(key,'1');
+              setTimeout(function(){
+                var f=pw.form;
+                var b=f?f.querySelector('button[type=submit],input[type=submit],button:not([type])'):null;
+                if(!b){b=[].slice.call(document.querySelectorAll('button,input[type=button],a')).filter(function(e){
+                  var t=(e.innerText||e.value||'').trim().toLowerCase();return t==='вход'||t==='login'||t==='влез';})[0];}
+                if(b)b.click();else if(f){if(f.requestSubmit)f.requestSubmit();else f.submit();}
+              },500);
+            }
+          }
           return (u?1:0)+(pw?2:0);
         })();
     """.trimIndent()

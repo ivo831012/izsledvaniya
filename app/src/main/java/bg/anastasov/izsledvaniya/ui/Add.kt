@@ -305,10 +305,10 @@ fun BrowserScreen(lab: String, user: String, pass: String, slipId: String?, star
                         override fun onPageFinished(view: WebView, url: String) {
                             loading = false
                             title = view.title ?: url
-                            view.evaluateJavascript(Labs.fillScript(user, pass), null)
+                            view.evaluateJavascript(Labs.fillScript(user, pass, submit = true), null)
                             // Single-page sites draw the form a moment later.
-                            view.postDelayed({ view.evaluateJavascript(Labs.fillScript(user, pass), null) }, 1200)
-                            view.postDelayed({ view.evaluateJavascript(Labs.fillScript(user, pass), null) }, 3500)
+                            view.postDelayed({ view.evaluateJavascript(Labs.fillScript(user, pass, submit = true), null) }, 1200)
+                            view.postDelayed({ view.evaluateJavascript(Labs.fillScript(user, pass, submit = true), null) }, 3500)
                             // No fields and no text after a while: the site does not draw inside the app.
                             view.postDelayed({
                                 view.evaluateJavascript("(function(){var t=(document.body&&document.body.innerText||'').trim().length;return document.querySelectorAll('input').length+':'+t;})()") { r ->
