@@ -81,10 +81,12 @@ fun rememberAddActions(): AddActions {
 
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val u = photoUri
-        if (ok && u != null) Ui.readFile(ctx, scope, u, "image/jpeg", slip = forSlip)
+        if (ok && u != null) Ui.readFile(ctx, scope, u, "image/jpeg", slip = forSlip) else Ui.appendPage = false
     }
-    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u ->
-        if (u != null) Ui.readFile(ctx, scope, u, "image/*", slip = forSlip)
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { list ->
+        if (list.isEmpty()) Ui.appendPage = false
+        else if (forSlip) Ui.readFile(ctx, scope, list[0], "image/*", slip = true)
+        else Ui.readFiles(ctx, scope, list)
     }
     val pdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
         if (u != null) Ui.readFile(ctx, scope, u, "application/pdf")
@@ -120,10 +122,10 @@ fun AddSheet(visible: Boolean, onClose: () -> Unit) {
         T("Добави изследване", 22.sp, 900, C.ink, Modifier.padding(bottom = 12.dp))
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             AddOption(Ico.SLIP, "Снимай картончето", "Влизам в сайта на лабораторията и взимам резултатите", 0) { a.slip() }
-            AddOption(Ico.CAMERA, "Снимай резултата", "Хартиеният лист — разпознавам показателите", 1) { a.result() }
+            AddOption(Ico.CAMERA, "Снимай резултата", "Хартиеният лист — още страници добавяш после", 1) { a.result() }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SmallOption(Ico.FILE, "PDF файл", Modifier.weight(1f)) { a.pdf() }
-                SmallOption(Ico.IMAGE, "Снимка от галерията", Modifier.weight(1f)) { a.gallery() }
+                SmallOption(Ico.IMAGE, "Снимки от галерията", Modifier.weight(1f)) { a.gallery() }
             }
             SmallOption(Ico.GLOBE, "Влез ръчно в сайта на лабораторията", Modifier.fillMaxWidth()) { a.manual() }
         }
@@ -365,15 +367,30 @@ private class Row4(val markerId: String, value: String, val unit: String, val lo
 @Composable
 fun ReviewScreen(d: Draft) {
     val rows = remember(d) { mutableStateListOf<Row4>().apply { d.readings.forEach { add(Row4(it.markerId, fmt(it.value), it.unit, it.lo, it.hi, it.raw)) } } }
-    var date by remember(d) { mutableStateOf(dateBg(d.date ?: LocalDate.now().toString())) }
+    // The date comes from the result itself (sample date), never from the photo or today.
+    var date by remember(d) { mutableStateOf(d.date?.let { dateBg(it) } ?: "") }
     var lab by remember(d) { mutableStateOf(d.lab) }
     var pid by remember(d) { mutableStateOf(Store.current.value) }
+    val add = LocalAdd.current
+    androidx.compose.runtime.LaunchedEffect(Ui.pageAdd) {
+        val p = Ui.pageAdd ?: return@LaunchedEffect
+        Ui.pageAdd = null
+        var n = 0
+        p.readings.forEach { r -> if (rows.none { it.markerId == r.markerId }) { rows.add(Row4(r.markerId, fmt(r.value), r.unit, r.lo, r.hi, r.raw)); n++ } }
+        if (date.isBlank()) p.date?.let { date = dateBg(it) }
+        if (lab == null) lab = p.lab
+        Ui.toast = if (n == 0) "Тези показатели вече ги имаше" else "Добавих още $n показателя"
+    }
 
     Column(Modifier.fillMaxSize().imePadding()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             ScreenTop("Провери", "Намерих ${rows.size} показателя · ${d.source}", Ico.CHECK)
             Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Field("Дата", date, { date = it }, keyboard = KeyboardType.Number)
+                Field("Дата на изследването", date, { date = it }, keyboard = KeyboardType.Number)
+                if (parseDate(date) == null) T(
+                    if (date.isBlank()) "Не намерих дата в резултата — напиши я, например 17.06.2025" else "Напиши датата като 17.06.2025",
+                    13.sp, 700, C.redText
+                )
                 Column {
                     T("Лаборатория", 13.sp, 700, C.muted, Modifier.padding(bottom = 6.dp))
                     LabChips(lab) { lab = it }
@@ -385,6 +402,13 @@ fun ReviewScreen(d: Draft) {
                     }
                 }
                 rows.forEachIndexed { i, r -> ReviewRow(r, Modifier.appear(i)) { rows.remove(r) } }
+                if (d.source != "Сайт") {
+                    T("Резултатът е на няколко страници?", 15.sp, 700, C.ink, Modifier.padding(top = 6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SmallOption(Ico.CAMERA, "Снимай още страница", Modifier.weight(1f)) { Ui.appendPage = true; add.result() }
+                        SmallOption(Ico.IMAGE, "От галерията", Modifier.weight(1f)) { Ui.appendPage = true; add.gallery() }
+                    }
+                }
                 Spacer(Modifier.height(8.dp))
             }
         }

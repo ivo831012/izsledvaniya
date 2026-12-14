@@ -68,6 +68,32 @@ object Ui {
     var updProgress by mutableStateOf<Float?>(null)
     var updChecking by mutableStateOf(false)
     var pendingUri by mutableStateOf<Pair<Uri, String>?>(null)
+    /** True while the user is adding one more page to the results being checked. */
+    var appendPage by mutableStateOf(false)
+    var pageAdd by mutableStateOf<bg.anastasov.izsledvaniya.data.ParsedSheet?>(null)
+
+    /** Several photos of one result sheet (page 1, 2, 3…) read together. */
+    fun readFiles(ctx: Context, scope: CoroutineScope, uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        if (uris.size == 1) { readFile(ctx, scope, uris[0], "image/*"); return }
+        scope.launch {
+            val sb = StringBuilder()
+            uris.forEachIndexed { i, u ->
+                busy = "Разпознавам страница ${i + 1} от ${uris.size}…"
+                sb.append(Reader.ocr(ctx, u)).append('\n')
+            }
+            busy = null
+            deliver(sb.toString(), "Снимки")
+        }
+    }
+
+    private fun deliver(text: String, source: String) {
+        if (appendPage) {
+            appendPage = false
+            val p = Parser.parse(text)
+            if (p.readings.isEmpty()) toast = "На тази страница не намерих показатели" else pageAdd = p
+        } else openText(text, source)
+    }
 
     val top: Screen get() = stack.last()
     fun go(s: Screen) { stack += s }
@@ -100,7 +126,7 @@ object Ui {
                 go(Screen.Slip(login))
                 return@launch
             }
-            openText(text, if (isPdf) "PDF" else "Снимка")
+            deliver(text, if (isPdf) "PDF" else "Снимка")
         }
     }
 
