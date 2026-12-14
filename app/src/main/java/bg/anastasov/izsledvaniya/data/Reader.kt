@@ -14,7 +14,13 @@ import com.googlecode.tesseract.android.TessBaseAPI
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.text.PDFTextStripper
+import com.google.mlkit.vision.barcode.BarcodeScannerOptions
+import com.google.mlkit.vision.barcode.BarcodeScanning
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.common.InputImage
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.InputStream
@@ -74,6 +80,19 @@ object Reader {
         } finally {
             api.recycle()
         }
+    }
+
+    /** The QR code on a lab slip, if there is one (often a link straight to the results). */
+    suspend fun qr(ctx: Context, uri: Uri): String? {
+        val bmp = withContext(Dispatchers.Default) { loadBitmap(ctx, uri, 1600) } ?: return null
+        val scanner = BarcodeScanning.getClient(BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build())
+        return try {
+            suspendCancellableCoroutine { cont ->
+                scanner.process(InputImage.fromBitmap(bmp, 0))
+                    .addOnSuccessListener { list -> cont.resume(list.firstOrNull()?.rawValue) }
+                    .addOnFailureListener { cont.resume(null) }
+            }
+        } catch (e: Exception) { null } finally { scanner.close() }
     }
 
     suspend fun pdfText(ctx: Context, input: () -> InputStream?): String = withContext(Dispatchers.IO) {

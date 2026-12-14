@@ -12,7 +12,7 @@ object Labs {
     val portals = mapOf(
         "Цибалаб" to "https://res.mdlcibalab.com/",
         "Неоклиник" to "https://web.neoclinic.bg/login",
-        "Рамус" to "https://www.ramus.bg/"
+        "Рамус" to "https://ramus.glab.bg/"
     )
 
     fun portal(lab: String): String = portals[lab] ?: "https://www.google.com/search?q=" + java.net.URLEncoder.encode("$lab резултати онлайн", "UTF-8")
@@ -35,6 +35,36 @@ object Labs {
           if(u)set(u,${js(user)});
           if(pw)set(pw,${js(pass)});
           return (u?1:0)+(pw?2:0);
+        })();
+    """.trimIndent()
+
+    /** Reads a file the page can see (blob:, data: or a same-site link) and hands it to the app as base64. */
+    fun fetchScript(url: String): String = """
+        (function(u){
+          fetch(u,{credentials:'include'}).then(function(r){return r.blob();}).then(function(b){
+            var fr=new FileReader();
+            fr.onload=function(){IzsBridge.file(String(fr.result).split(',')[1]||'');};
+            fr.readAsDataURL(b);
+          }).catch(function(e){IzsBridge.fail(String(e));});
+        })(${js(url)});
+    """.trimIndent()
+
+    /** If the results are shown as an embedded PDF, fetch that PDF; otherwise answer TEXT. */
+    val embeddedPdfScript = """
+        (function(){
+          var els=[].slice.call(document.querySelectorAll('embed,iframe,object,a[download],a[href]'));
+          for(var i=0;i<els.length;i++){
+            var e=els[i];var src=e.src||e.data||e.href||'';var type=(e.type||'').toLowerCase();
+            if(!src)continue;
+            var isPdf=type.indexOf('pdf')>=0||/\.pdf(\?|#|${'$'})/i.test(src)||(src.indexOf('blob:')===0&&e.tagName!=='A');
+            if(isPdf){
+              fetch(src,{credentials:'include'}).then(function(r){return r.blob();}).then(function(b){
+                var fr=new FileReader();fr.onload=function(){IzsBridge.file(String(fr.result).split(',')[1]||'');};fr.readAsDataURL(b);
+              }).catch(function(err){IzsBridge.fail(String(err));});
+              return 'PDF';
+            }
+          }
+          return 'TEXT';
         })();
     """.trimIndent()
 

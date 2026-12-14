@@ -52,7 +52,7 @@ sealed class Screen {
     data class System(val sys: Sys) : Screen()
     data class Test(val id: String) : Screen()
     data class Slip(val login: SlipLogin, val slipId: String? = null) : Screen()
-    data class Browser(val lab: String, val user: String, val pass: String, val slipId: String?) : Screen()
+    data class Browser(val lab: String, val user: String, val pass: String, val slipId: String?, val url: String? = null) : Screen()
     data class Review(val draft: Draft) : Screen()
 }
 
@@ -83,7 +83,20 @@ object Ui {
             val text = if (isPdf) Reader.pdfText(ctx) { ctx.contentResolver.openInputStream(uri) } else Reader.ocr(ctx, uri)
             busy = null
             if (slip) {
-                go(Screen.Slip(bg.anastasov.izsledvaniya.data.SlipReader.read(text)))
+                busy = "Търся QR кода…"
+                val qr = Reader.qr(ctx, uri)
+                busy = null
+                var login = bg.anastasov.izsledvaniya.data.SlipReader.read(text)
+                if (qr != null) {
+                    val fromQr = bg.anastasov.izsledvaniya.data.SlipReader.read(qr)
+                    login = login.copy(
+                        lab = login.lab ?: Parser.detectLab(qr),
+                        user = login.user.ifEmpty { fromQr.user },
+                        pass = login.pass.ifEmpty { fromQr.pass },
+                        url = qr.takeIf { it.startsWith("http") }
+                    )
+                }
+                go(Screen.Slip(login))
                 return@launch
             }
             openText(text, if (isPdf) "PDF" else "Снимка")
@@ -146,9 +159,14 @@ fun App() {
         if (Ui.sheet) Ui.sheet = false else Ui.back()
     }
 
+    val add = rememberAddActions()
+    androidx.compose.runtime.CompositionLocalProvider(LocalAdd provides add) {
     Box(Modifier.fillMaxSize().background(C.paper)) {
-        AnimatedContent(
-            targetState = Ui.top,
+        // The lab's website is a real WebView: keep it out of the animated transition so it draws reliably.
+        val top = Ui.top
+        if (top is Screen.Browser) BrowserScreen(top.lab, top.user, top.pass, top.slipId, top.url)
+        else AnimatedContent(
+            targetState = top,
             transitionSpec = {
                 val fwd = targetState.depth() >= initialState.depth()
                 if (targetState.depth() == initialState.depth() && targetState.depth() == 0) fadeIn(tween(220)) togetherWith fadeOut(tween(160))
@@ -165,7 +183,7 @@ fun App() {
                 is Screen.System -> SystemScreen(s.sys)
                 is Screen.Test -> TestScreen(s.id)
                 is Screen.Slip -> SlipScreen(s.login, s.slipId)
-                is Screen.Browser -> BrowserScreen(s.lab, s.user, s.pass, s.slipId)
+                is Screen.Browser -> Box(Modifier.fillMaxSize())
                 is Screen.Review -> ReviewScreen(s.draft)
             }
         }
@@ -184,6 +202,7 @@ fun App() {
             }
         }
         LaunchedEffect(Ui.toast) { if (Ui.toast != null) { delay(2600); Ui.toast = null } }
+    }
     }
 }
 

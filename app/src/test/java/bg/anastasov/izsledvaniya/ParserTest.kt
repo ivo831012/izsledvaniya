@@ -72,4 +72,57 @@ class ParserTest {
         assertEquals("kx7Q2m", s.pass)
         assertTrue(Parser.parse("няма нищо тук").readings.isEmpty())
     }
+
+    @Test fun ramusSheet() {
+        val t = """
+            СМДЛ Рамус ООД
+            Име ИВАН ПЕТРОВ  Дата на раждане 01.02.1980
+            Дата на взимане на пробата: 17.06.2025
+            Скорост на утаяване на Blood 2 mm/h <15
+            еритроцитите=СУЕ/ESR
+            Левкоцити/WBC abs count Blood 4.7 G/l 3.9 - 10.2
+            Неутрофилни гранулоцити/NEU % Blood 55 % 42 - 77 MARKER
+            Неутрофилни гранулоцити/NEU abs Blood 2.6 G/l 1.5 - 7.7
+            Еозинофилни гранулоцити/EO % Blood 3.1 % 0.5 - 5.5
+            Лимфоцити/LYM % Blood 33 % 20 - 44
+            Моноцити/MO % Blood 8.4 % 2 - 9.5
+            Базофилни гранулоцити/BASO % Blood 0.57 % 0 - 1.75
+            Еритроцити/RBC abs count Blood 4.91 T/l 4.30 - 5.75
+            Хемоглобин/HGB Blood 147 g/l 135 - 172
+            Хематокрит/HCT Blood 0.455 l/l 0.395 - 0.505
+            Среден обем на един еритроцит/MCV Blood 93 fl 80 - 99
+            Средна концентрация на хемоглобин в един еритроцит/MCH Blood 29.9 pg 27 - 33.5
+            Средна концентрация на хемоглобин в еритроцитите/MCHC Blood 323 g/l 315 - 360
+            Девиация на еритроцитното Blood 12.9 % 11.5 - 15
+        """.trimIndent()
+        val p = Parser.parse(t)
+        val by = p.readings.associateBy { it.markerId }
+        assertEquals("2025-06-17", p.date)
+        assertEquals("Рамус", p.lab)
+        assertEquals(2.0, by["esr"]!!.value, 1e-9)
+        assertEquals(15.0, by["esr"]!!.hi!!, 1e-9)
+        assertEquals(4.7, by["wbc"]!!.value, 1e-9)
+        assertEquals("G/L", by["wbc"]!!.unit)
+        assertEquals(55.0, by["neu"]!!.value, 1e-9)
+        assertEquals(3.1, by["eos"]!!.value, 1e-9)
+        assertEquals(33.0, by["lym"]!!.value, 1e-9)
+        assertEquals(8.4, by["mon"]!!.value, 1e-9)
+        assertEquals(0.57, by["bas"]!!.value, 1e-9)
+        assertEquals(4.91, by["rbc"]!!.value, 1e-9)
+        assertEquals(147.0, by["hgb"]!!.value, 1e-9)
+        assertEquals("g/L", by["hgb"]!!.unit)
+        assertEquals(0.455, by["hct"]!!.value, 1e-9)
+        assertEquals(93.0, by["mcv"]!!.value, 1e-9)
+        assertEquals(29.9, by["mch"]!!.value, 1e-9)
+        assertEquals(323.0, by["mchc"]!!.value, 1e-9)
+        assertEquals(12.9, by["rdw"]!!.value, 1e-9)
+    }
+
+    @Test fun slipWithIdReadAsTen() {
+        // OCR reads the printed "ID" as "10"; the made-up login must still be found.
+        val s = SlipReader.read("ИВАН ПЕТРОВ\nПотребител 10: 12345678\nПарола: 9876543210\nwww.ramuslab.com")
+        assertEquals("Рамус", s.lab)
+        assertEquals("12345678", s.user)
+        assertEquals("9876543210", s.pass)
+    }
 }

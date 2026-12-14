@@ -37,6 +37,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,9 +67,13 @@ import org.json.JSONArray
 import java.io.File
 import java.time.LocalDate
 
-/** The sheet behind the red "Добави" button. */
+/** The five ways to add a test; shared by the "Добави" sheet and the empty home screen. */
+class AddActions(val slip: () -> Unit, val result: () -> Unit, val pdf: () -> Unit, val gallery: () -> Unit, val manual: () -> Unit)
+
+val LocalAdd = staticCompositionLocalOf<AddActions> { error("AddActions not provided") }
+
 @Composable
-fun AddSheet(visible: Boolean, onClose: () -> Unit) {
+fun rememberAddActions(): AddActions {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var photoUri by remember { mutableStateOf<Uri?>(null) }
@@ -87,27 +92,40 @@ fun AddSheet(visible: Boolean, onClose: () -> Unit) {
 
     fun shoot(slip: Boolean) {
         forSlip = slip
+        Ui.sheet = false
         val dir = File(ctx.cacheDir, "photo").apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() }
         val f = File(dir, "p${System.currentTimeMillis()}.jpg")
         val u = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f)
         photoUri = u
-        onClose()
         runCatching { camera.launch(u) }.onFailure { Ui.toast = "Няма приложение за камера" }
     }
 
+    return remember {
+        AddActions(
+            slip = { shoot(true) },
+            result = { shoot(false) },
+            pdf = { Ui.sheet = false; runCatching { pdf.launch(arrayOf("application/pdf")) } },
+            gallery = { forSlip = false; Ui.sheet = false; runCatching { gallery.launch("image/*") } },
+            manual = { Ui.sheet = false; Ui.go(Screen.Slip(SlipLogin(null, "", ""))) }
+        )
+    }
+}
+
+/** The sheet behind the red "Добави" button. */
+@Composable
+fun AddSheet(visible: Boolean, onClose: () -> Unit) {
+    val a = LocalAdd.current
     SheetFrame(visible, onClose) {
         T("Добави изследване", 22.sp, 900, C.ink, Modifier.padding(bottom = 12.dp))
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            AddOption(Ico.SLIP, "Снимай картончето", "Влизам в сайта на лабораторията и взимам резултатите", 0) { shoot(true) }
-            AddOption(Ico.CAMERA, "Снимай резултата", "Хартиеният лист — разпознавам показателите", 1) { shoot(false) }
+            AddOption(Ico.SLIP, "Снимай картончето", "Влизам в сайта на лабораторията и взимам резултатите", 0) { a.slip() }
+            AddOption(Ico.CAMERA, "Снимай резултата", "Хартиеният лист — разпознавам показателите", 1) { a.result() }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SmallOption(Ico.FILE, "PDF файл", Modifier.weight(1f)) { onClose(); pdf.launch(arrayOf("application/pdf")) }
-                SmallOption(Ico.CHART, "Снимка от галерията", Modifier.weight(1f)) { forSlip = false; onClose(); gallery.launch("image/*") }
+                SmallOption(Ico.FILE, "PDF файл", Modifier.weight(1f)) { a.pdf() }
+                SmallOption(Ico.IMAGE, "Снимка от галерията", Modifier.weight(1f)) { a.gallery() }
             }
-            SmallOption(Ico.GLOBE, "Влез ръчно в сайта на лабораторията", Modifier.fillMaxWidth()) {
-                onClose(); Ui.go(Screen.Slip(SlipLogin(null, "", "")))
-            }
+            SmallOption(Ico.GLOBE, "Влез ръчно в сайта на лабораторията", Modifier.fillMaxWidth()) { a.manual() }
         }
     }
 }
@@ -176,7 +194,7 @@ fun SlipScreen(login: SlipLogin, slipId: String?) {
             val l = lab ?: return@BigButton
             val id = slipId ?: Store.id()
             Store.addSlip(Slip(id, Store.current.value, l, user, pass, System.currentTimeMillis(), null))
-            Ui.go(Screen.Browser(l, user, pass, id))
+            Ui.go(Screen.Browser(l, user, pass, id, login.url))
         }, modifier = Modifier.navigationBarsPadding().padding(20.dp), enabled = lab != null)
     }
 }
@@ -184,7 +202,7 @@ fun SlipScreen(login: SlipLogin, slipId: String?) {
 /** The lab's own website inside the app: we fill the login and take the results from the page or its PDF. */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun BrowserScreen(lab: String, user: String, pass: String, slipId: String?) {
+fun BrowserScreen(lab: String, user: String, pass: String, slipId: String?, startUrl: String? = null) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var web by remember { mutableStateOf<WebView?>(null) }
@@ -192,10 +210,42 @@ fun BrowserScreen(lab: String, user: String, pass: String, slipId: String?) {
     var title by remember { mutableStateOf(lab) }
 
     fun fill() { web?.evaluateJavascript(Labs.fillScript(user, pass), null) }
-    fun take() {
+    fun readPdf(bytes: ByteArray) {
+        scope.launch {
+            Ui.busy = "Чета PDF-а…"
+            val text = Reader.pdfText(ctx) { Labs.stream(bytes) }
+            Ui.busy = null
+            Ui.openText(text, "Сайт", slipId, lab)
+        }
+    }
+    fun takeText() {
         web?.evaluateJavascript(Labs.textScript) { res ->
             val text = runCatching { JSONArray("[$res]").getString(0) }.getOrDefault("")
             Ui.openText(text, "Сайт", slipId, lab)
+        }
+    }
+    // A shown PDF wins over the page text: the page often draws the results as pictures.
+    fun take() {
+        web?.evaluateJavascript(Labs.embeddedPdfScript) { res ->
+            if (res.contains("PDF")) Ui.busy = "Свалям резултата…" else takeText()
+        }
+    }
+    val bridge = remember {
+        object {
+            @android.webkit.JavascriptInterface
+            fun file(b64: String) {
+                val bytes = runCatching { android.util.Base64.decode(b64, android.util.Base64.DEFAULT) }.getOrNull()
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    Ui.busy = null
+                    if (bytes != null && Labs.isPdf(bytes)) readPdf(bytes)
+                    else if (bytes != null && bytes.isNotEmpty()) Ui.openText(String(bytes), "Сайт", slipId, lab)
+                    else takeText()
+                }
+            }
+            @android.webkit.JavascriptInterface
+            fun fail(msg: String) {
+                android.os.Handler(android.os.Looper.getMainLooper()).post { Ui.busy = null; takeText() }
+            }
         }
     }
 
@@ -233,7 +283,13 @@ fun BrowserScreen(lab: String, user: String, pass: String, slipId: String?) {
                         }
                         override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) { loading = true }
                     }
+                    addJavascriptInterface(bridge, "IzsBridge")
                     setDownloadListener { url, ua, _, mime, _ ->
+                        if (url.startsWith("blob:") || url.startsWith("data:")) {
+                            Ui.busy = "Свалям резултата…"
+                            evaluateJavascript(Labs.fetchScript(url), null)
+                            return@setDownloadListener
+                        }
                         scope.launch {
                             Ui.busy = "Свалям резултата…"
                             val bytes = Labs.download(url, ua)
@@ -244,15 +300,15 @@ fun BrowserScreen(lab: String, user: String, pass: String, slipId: String?) {
                             Ui.openText(text, "Сайт", slipId, lab)
                         }
                     }
-                    loadUrl(Labs.portal(lab))
+                    loadUrl(startUrl ?: Labs.portal(lab))
                     web = this
                 }
             },
             modifier = Modifier.weight(1f).fillMaxWidth()
         )
         Column(Modifier.fillMaxWidth().background(C.card).navigationBarsPadding().padding(16.dp)) {
-            T("Влез и отвори резултатите. Ако има PDF — натисни го, иначе „Вземи от страницата“.", 13.sp, 500, C.muted, Modifier.padding(bottom = 10.dp), line = 18.sp)
-            BigButton("Вземи от страницата", Ico.CHECK, onClick = { take() })
+            T("Влез, отвори резултата и натисни „Вземи резултата“. Ако сайтът има „Изтегли PDF“, можеш да натиснеш и него.", 13.sp, 500, C.muted, Modifier.padding(bottom = 10.dp), line = 18.sp)
+            BigButton("Вземи резултата", Ico.CHECK, onClick = { take() })
         }
     }
 }

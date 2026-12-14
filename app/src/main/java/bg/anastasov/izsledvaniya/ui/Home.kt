@@ -166,9 +166,10 @@ fun SysTile(s: SysSummary, modifier: Modifier = Modifier) {
 private fun EmptyHome() {
     Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         T("Как да добавиш изследване", 22.sp, 900, C.ink, Modifier.padding(bottom = 4.dp))
-        AddOption(Ico.SLIP, "Снимай картончето", "Приложението само влиза в сайта на лабораторията и взима резултатите", 0) { Ui.sheet = true }
-        AddOption(Ico.CAMERA, "Снимай резултата", "Хартиеният лист с резултатите — разпознавам показателите", 1) { Ui.sheet = true }
-        AddOption(Ico.FILE, "PDF от имейла", "Или натисни „Сподели“ върху PDF-а и избери Изследвания", 2) { Ui.sheet = true }
+        val a = LocalAdd.current
+        AddOption(Ico.SLIP, "Снимай картончето", "Приложението само влиза в сайта на лабораторията и взима резултатите", 0) { a.slip() }
+        AddOption(Ico.CAMERA, "Снимай резултата", "Хартиеният лист с резултатите — разпознавам показателите", 1) { a.result() }
+        AddOption(Ico.FILE, "PDF от имейла", "Избери PDF файла. Или натисни „Сподели“ върху него и избери Изследвания", 2) { a.pdf() }
     }
 }
 

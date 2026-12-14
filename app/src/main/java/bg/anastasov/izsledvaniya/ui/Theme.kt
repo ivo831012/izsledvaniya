@@ -84,9 +84,9 @@ fun Modifier.soft(shape: Shape): Modifier = this.shadow(10.dp, shape, ambientCol
 
 /** Line icons, drawn from the same path data as the design (24×24 grid, 2px stroke). */
 object Ico {
-    const val HEART = "M12 20s-8-4.5-8-10.5A4.5 4.5 0 0112 7a4.5 4.5 0 018 2.5C20 15.5 12 20 12 20z"
-    const val DROP = "M12 3s6 7 6 11a6 6 0 01-12 0c0-4 6-11 6-11z"
-    const val SUN = "M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1M12 8a4 4 0 100 8 4 4 0 000-8z"
+    const val HEART = "M12 20s-8-4.5-8-10.5A4.5 4.5 0 0 1 12 7a4.5 4.5 0 0 1 8 2.5C20 15.5 12 20 12 20z"
+    const val DROP = "M12 3s6 7 6 11a6 6 0 0 1 -12 0c0-4 6-11 6-11z"
+    const val SUN = "M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0 -8z"
     const val LIVER = "M4 9c0-3 3-5 8-5s8 2 8 6-4 9-9 9c-4 0-7-4-7-10z"
     const val KIDNEY = "M9 4c-3 0-5 3-5 7s2 9 5 9 3-4 3-8 0-8-3-8zM15 4c3 0 5 3 5 7s-2 9-5 9"
     const val THYROID = "M5 8c0 5 3 9 7 9s7-4 7-9M9 8c0 3 1 5 3 5s3-2 3-5M12 13v6"
@@ -94,21 +94,22 @@ object Ico {
     const val CUBE = "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"
     const val FLAME = "M12 21c-4 0-7-3-7-7 0-4 4-6 4-10 3 2 4 4 4 6 1-1 2-2 2-4 2 2 4 5 4 8 0 4-3 7-7 7z"
     const val CHART = "M4 20V10M10 20V4M16 20v-7M22 20H2"
-    const val PEOPLE = "M9 4.5a3.5 3.5 0 110 7 3.5 3.5 0 010-7zM2.5 20c0-3.5 2.9-6 6.5-6s6.5 2.5 6.5 6M16 5a3 3 0 010 6M18 14c2 .6 3.5 2.8 3.5 6"
+    const val PEOPLE = "M9 4.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0 -7zM2.5 20c0-3.5 2.9-6 6.5-6s6.5 2.5 6.5 6M16 5a3 3 0 0 1 0 6M18 14c2 .6 3.5 2.8 3.5 6"
     const val PLUS = "M12 5v14M5 12h14"
     const val BACK = "M15 5l-7 7 7 7"
     const val CLOSE = "M6 6l12 12M18 6L6 18"
-    const val CAMERA = "M4 8h3l2-3h6l2 3h3v11H4zM12 9.5a3.5 3.5 0 110 7 3.5 3.5 0 010-7z"
+    const val CAMERA = "M4 8h3l2-3h6l2 3h3v11H4zM12 9.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0 -7z"
     const val SLIP = "M3 6h18v12H3zM7 10h6M7 14h4"
-    const val FILE = "M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8zM14 3v5h5M9 14h6M9 17h4"
-    const val GLOBE = "M12 3a9 9 0 110 18 9 9 0 010-18zM3 12h18M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9s1-6.5 3.5-9z"
-    const val GEAR = "M12 9a3 3 0 110 6 3 3 0 010-6zM19 12l2-1.5-2-3.5-2.4.6a7 7 0 00-1.7-1L14.5 4h-5l-.4 2.6a7 7 0 00-1.7 1L5 7l-2 3.5L5 12l-2 1.5L5 17l2.4-.6a7 7 0 001.7 1l.4 2.6h5l.4-2.6a7 7 0 001.7-1L19 17l2-3.5z"
+    const val FILE = "M14 3H7a2 2 0 0 0 -2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2V8zM14 3v5h5M9 14h6M9 17h4"
+    const val GLOBE = "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0 -18zM3 12h18M12 3c3 3 3.5 6 3.5 9s-0.5 6-3.5 9M12 3c-3 3-3.5 6-3.5 9s0.5 6 3.5 9"
+    const val GEAR = "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4"
     const val TRASH = "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"
     const val EDIT = "M4 20h4L19 9l-4-4L4 16zM14 6l4 4"
     const val CHECK = "M5 12.5l4.5 4.5L19 7.5"
     const val DOWN = "M12 4v12M7 11l5 5 5-5M5 20h14"
-    const val KEY = "M8 11a4 4 0 110 8 4 4 0 010-8zM11 13l9-9M17 7l3 3M15 9l2 2"
-    const val REFRESH = "M20 11a8 8 0 10-2.3 5.7M20 5v6h-6"
+    const val KEY = "M8 11a4 4 0 1 1 0 8 4 4 0 0 1 0 -8zM11 13l9-9M17 7l3 3M15 9l2 2"
+    const val REFRESH = "M20 11a8 8 0 1 0 -2.3 5.7M20 5v6h-6"
+    const val IMAGE = "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 8.5h0.01"
 
     fun forSys(icon: String) = when (icon) {
         "heart" -> HEART; "drop" -> DROP; "sun" -> SUN; "liver" -> LIVER; "kidney" -> KIDNEY

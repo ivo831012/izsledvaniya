@@ -53,13 +53,27 @@ object Parser {
         }
     }
 
-    /** First plausible date in the sheet, as yyyy-MM-dd. */
-    fun detectDate(text: String): String? {
-        val m = dateRe.find(text) ?: return null
+    private fun iso(m: MatchResult): String? {
         val (d, mo, y) = m.destructured
         val di = d.toInt(); val mi = mo.toInt()
         if (di !in 1..31 || mi !in 1..12) return null
         return "%s-%02d-%02d".format(y, mi, di)
+    }
+
+    /** The date the sample was taken: a date on a "взимане/проба" line wins; a birth date never counts. */
+    fun detectDate(text: String): String? {
+        val lines = text.lines()
+        val sampleKeys = listOf("взиман", "вземан", "проба", "пробата", "изследван", "регистрац", "дата на резулт")
+        for (l in lines) {
+            val low = l.lowercase()
+            if ("ражд" in low) continue
+            if (sampleKeys.any { it in low }) dateRe.find(l)?.let { m -> iso(m)?.let { return it } }
+        }
+        for (l in lines) {
+            if ("ражд" in l.lowercase()) continue
+            dateRe.findAll(l).forEach { m -> iso(m)?.let { return it } }
+        }
+        return null
     }
 
     private fun isWordChar(c: Char) = c.isLetterOrDigit()
@@ -125,7 +139,9 @@ object Parser {
             upToRe.find(afterUnit)?.let { hi = Text.num(it.groupValues[1]) }
             fromRe.find(afterUnit)?.let { lo = Text.num(it.groupValues[1]) }
         }
-        return Reading(marker.id, value, prettyUnit(unit).ifEmpty { marker.unit }, lo, hi, raw)
+        // Case is lost in normalizing: "G/l" (cells) and "g/l" (grams) look the same, so trust the marker's own unit.
+        val u = if (unit.equals(marker.unit, ignoreCase = true)) marker.unit else prettyUnit(unit).ifEmpty { marker.unit }
+        return Reading(marker.id, value, u, lo, hi, raw)
     }
 
     /** Units come back through the look-alike map; turn them back into readable Latin/Greek. */
@@ -147,27 +163,31 @@ object Parser {
 }
 
 /** Login details printed on a lab's slip ("талон"/"картонче"), read by OCR. */
-data class SlipLogin(val lab: String?, val user: String, val pass: String)
+data class SlipLogin(val lab: String?, val user: String, val pass: String, val url: String? = null)
 
 object SlipReader {
-    private val userKeys = listOf("потребител", "user", "id", "код", "номер", "№", "login", "username", "потр")
+    private val userKeys = listOf("потребител", "username", "user", "login", "потр", "код", "номер", "№", " id")
     private val passKeys = listOf("парола", "password", "pass", "пин", "pin")
+
+    // The login itself: a run of 4+ letters/digits. Short words such as "ID" (often read as "10") are skipped.
+    private val token = Regex("[A-Za-z0-9]{4,}")
 
     fun read(text: String): SlipLogin {
         val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
-        fun valueAfter(keys: List<String>): String {
+        fun valueAfter(keys: List<String>, skipLine: Int = -1): Pair<String, Int> {
             for ((i, l) in lines.withIndex()) {
+                if (i == skipLine) continue
                 val low = l.lowercase()
                 val key = keys.firstOrNull { low.contains(it) } ?: continue
-                val after = l.substring(low.indexOf(key) + key.length).trimStart(':', ' ', '.', '-', '–')
-                val token = after.split(' ').firstOrNull { it.length >= 3 }
-                if (token != null) return token.trim(':', '.', ',')
-                if (i + 1 < lines.size) return lines[i + 1].split(' ').first().trim(':', '.', ',')
+                val after = l.substring(low.indexOf(key) + key.length)
+                token.find(after)?.let { return it.value to i }
+                if (i + 1 < lines.size) token.find(lines[i + 1])?.let { return it.value to i }
             }
-            return ""
+            return "" to -1
         }
-        var user = valueAfter(userKeys)
-        val pass = valueAfter(passKeys)
+        val (p, pLine) = valueAfter(passKeys)
+        val pass = p
+        var user = valueAfter(userKeys, pLine).first
         if (user.isEmpty()) {
             // Fall back to the longest run of digits on the slip.
             user = Regex("\\d{5,}").findAll(text).maxByOrNull { it.value.length }?.value.orEmpty()
