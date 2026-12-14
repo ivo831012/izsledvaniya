@@ -359,7 +359,10 @@ fun BrowserScreen(lab: String, user: String, pass: String, slipId: String?, star
 
                     Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Pill("Отвори в Chrome", true, { openOutside() })
-                        Pill("Зареди пак", false, { noForm = false; web?.reload() })
+                        Pill("Друг режим", false, {
+                            // Some sites draw nothing with the GPU inside an app; draw them in software instead.
+                            web?.setLayerType(android.view.View.LAYER_TYPE_SOFTWARE, null); noForm = false; diag = null; web?.reload()
+                        })
                     }
                 }
             } else Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
