@@ -96,6 +96,8 @@ object Parser {
         val sb = StringBuilder(nline.length); val map = ArrayList<Int>(nline.length)
         nline.forEachIndexed { i, ch -> if (ch != ' ') { sb.append(ch); map += i } }
         val c = sb.toString()
+        // The name that starts first wins ("HDL-cholesterol" is HDL, not "cholesterol"); on a tie, the longer one.
+        var best: Triple<Int, Int, Marker>? = null
         for ((alias, m) in compactIndex(index)) {
             if (alias.isEmpty()) continue
             var from = 0
@@ -108,13 +110,16 @@ object Parser {
                 val okStart = s0 == 0 || !nline[s0 - 1].isLetter()
                 val okEnd = e0 >= nline.length || !nline[e0].isLetter() || !alias.last().isLetter()
                 if (okStart && okEnd) {
-                    if (m.id == "bil" && skip.any { Text.norm(it).replace(" ", "") in c }) return null
-                    return m to e0
+                    val b = best
+                    if (b == null || s0 < b.first || s0 == b.first && e0 > b.second) best = Triple(s0, e0, m)
+                    break
                 }
                 from = i + 1
             }
         }
-        return null
+        val b = best ?: return null
+        if (b.third.id == "bil" && skip.any { Text.norm(it).replace(" ", "") in c }) return null
+        return b.third to b.second
     }
 
     private val urineWords = listOf("урин", "urine", "седимент", "sediment")
@@ -159,7 +164,8 @@ object Parser {
             var (marker0, end) = findMarker(n) ?: continue
             // "Средна концентрация на хемоглобин" starts both MCH and MCHC; the code on the next line decides.
             if (marker0.id == "mch" || marker0.id == "mchc") {
-                val both = (n + " " + (lines.getOrNull(idx + 1)?.let { Text.norm(it) } ?: "")).replace(" ", "")
+                val here = n.replace(" ", "")
+                val both = if ("mch" in here) here else (here + (lines.getOrNull(idx + 1)?.let { Text.norm(it) } ?: "").replace(" ", ""))
                 if ("mchc" in both) marker0 = Markers.byId["mchc"]!! else if ("mch" in both) marker0 = Markers.byId["mch"]!!
             }
             // The rest of the line after the name; values sometimes sit on the next line or two.
