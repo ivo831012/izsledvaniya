@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import bg.anastasov.izsledvaniya.data.Advice
+import bg.anastasov.izsledvaniya.data.Info
 import bg.anastasov.izsledvaniya.data.LabTest
 import bg.anastasov.izsledvaniya.data.Markers
 import bg.anastasov.izsledvaniya.data.Reading
@@ -133,6 +134,7 @@ fun MarkerScreen(id: String) {
                 }
             }
 
+            InfoCard(id, last)
             TargetCard(id, last)
             if (last != null) {
                 MeaningCard(name, last, hist)
@@ -406,6 +408,44 @@ private fun RemindCard(id: String, name: String, last: Reading?) {
                 T("🔔 " + dateBg(r.date), 14.sp, 700, C.ink, Modifier.weight(1f))
                 Box(Modifier.size(40.dp).clip(CircleShape).tap { Store.doneReminder(r.id) }, contentAlignment = Alignment.Center) { Icon(Ico.CLOSE, C.muted, 16.dp) }
             }
+        }
+    }
+}
+
+/** За какво е · Ако е висок · Ако е нисък — the part that matches the latest value is opened and marked. */
+@Composable
+fun InfoCard(id: String, last: Reading?) {
+    val info = Info.of(id) ?: return
+    val st = last?.status()
+    val text = last?.text != null
+    val shape = RoundedCornerShape(22.dp)
+    Column(Modifier.fillMaxWidth().soft(shape).clip(shape).background(C.card).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        T("За показателя", 17.sp, 900, C.ink)
+        T(info.about, 15.sp, 500, C.ink, line = 21.sp)
+        if (info.high.isNotEmpty()) InfoPart(if (text) "Ако е положителен или повишен" else "Ако е висок", info.high, Ico.UP, st == Status.HIGH)
+        if (info.low.isNotEmpty()) InfoPart("Ако е нисък", info.low, Ico.DOWNARROW, st == Status.LOW)
+        T("Една стойност извън нормата често е случайна. Решенията ги взима лекарят.", 12.sp, 500, C.muted, line = 16.sp)
+    }
+}
+
+@Composable
+private fun InfoPart(title: String, body: String, icon: String, now: Boolean) {
+    var open by remember(title, now) { mutableStateOf(now) }
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(if (now) C.redSoft else C.paper)
+            .tap(scaleTo = 0.99f) { open = !open }.padding(horizontal = 14.dp, vertical = 12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(28.dp).clip(CircleShape).background(if (now) C.red else C.blueSoft), contentAlignment = Alignment.Center) {
+                Icon(icon, if (now) Color.White else C.blueText, 15.dp, 2.6f)
+            }
+            T("  $title", 15.sp, 700, if (now) C.redText else C.ink, Modifier.weight(1f))
+            if (now) Box(Modifier.clip(CircleShape).background(C.red).padding(horizontal = 8.dp, vertical = 3.dp)) { T("сега", 11.sp, 900, Color.White) }
+            T(if (open) "  −" else "  +", 18.sp, 900, C.muted)
+        }
+        AnimatedVisibility(open, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+            T(body, 14.sp, 500, C.ink, Modifier.padding(top = 8.dp), line = 20.sp)
         }
     }
 }

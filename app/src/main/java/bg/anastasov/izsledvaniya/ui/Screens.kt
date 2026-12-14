@@ -108,11 +108,12 @@ fun MeaningCard(name: String, r: Reading, hist: List<Pair<Reading, LabTest>>) {
         }
     } else ""
     val body = buildString {
+        val info = bg.anastasov.izsledvaniya.data.Info.of(r.markerId)
         append(m?.about ?: "Този показател го взех както е написан в резултата.").append(' ')
         append(trend)
         when (st) {
-            Status.LOW -> if (!m?.low.isNullOrEmpty()) append(m!!.low).append(' ') else append("Стойността е под нормата на лабораторията. ")
-            Status.HIGH -> if (!m?.high.isNullOrEmpty()) append(m!!.high).append(' ') else append("Стойността е над нормата на лабораторията. ")
+            Status.LOW -> if (!info?.low.isNullOrEmpty()) append(info!!.low).append(' ') else if (!m?.low.isNullOrEmpty()) append(m!!.low).append(' ') else append("Стойността е под нормата на лабораторията. ")
+            Status.HIGH -> if (!info?.high.isNullOrEmpty()) append(info!!.high).append(' ') else if (!m?.high.isNullOrEmpty()) append(m!!.high).append(' ') else append("Стойността е над нормата на лабораторията. ")
             else -> {}
         }
         if (st == Status.LOW || st == Status.HIGH) append("Покажи графиката на личния лекар.")

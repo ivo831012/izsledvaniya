@@ -27,3 +27,11 @@ class InsightsTest {
         assertEquals(12, Advice.recheckMonths("ldl", Status.OK))
     }
 }
+
+class InfoTest {
+    @Test
+    fun everyMarkerIsExplained() {
+        val missing = bg.anastasov.izsledvaniya.data.Markers.all.map { it.id }.filter { bg.anastasov.izsledvaniya.data.Info.of(it) == null }
+        assertTrue("Без описание: $missing", missing.isEmpty())
+    }
+}
