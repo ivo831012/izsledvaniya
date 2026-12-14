@@ -25,6 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -129,6 +130,7 @@ fun SettingsScreen() {
             else BigButton(if (Ui.updChecking) "Проверявам…" else "Провери за нова версия", Ico.REFRESH, onClick = { Ui.checkUpdate(ctx, scope, silent = false) }, bg = C.ink, fg = C.paper)
 
             BackupSection()
+            MarkerBaseSection()
 
             T("Напомняния", 18.sp, 900, C.ink, Modifier.padding(top = 12.dp))
             val me = Store.profile()
@@ -220,5 +222,49 @@ private fun BackupSection() {
                 ) { T("Замени", 14.sp, 700, Color.White) }
             }
         }
+    }
+}
+
+/** The online base of markers, and the ones the app still does not know. */
+@Composable
+private fun MarkerBaseSection() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var checking by remember { mutableStateOf(false) }
+    val db = bg.anastasov.izsledvaniya.data.MarkerDb
+    T("База с показатели", 18.sp, 900, C.ink, Modifier.padding(top = 12.dp))
+    T(
+        (if (db.version > 0) "Версия ${db.version} от GitHub · " else "Вградената база · ") +
+            "${bg.anastasov.izsledvaniya.data.Markers.all.size} показателя. Обновява се сама при пускане.",
+        14.sp, 500, C.muted, line = 20.sp
+    )
+    Pill(if (checking) "Проверявам…" else "Провери за нова база", false, {
+        if (!checking) scope.launch {
+            checking = true
+            val got = db.refresh()
+            checking = false
+            Ui.toast = if (got) "Базата е обновена до версия ${db.version}" else "Базата е най-новата"
+        }
+    })
+    val unknown = Store.unknown()
+    if (unknown.isNotEmpty()) {
+        T("Непознати показатели", 16.sp, 900, C.ink, Modifier.padding(top = 8.dp))
+        T("Свържи ги с познат показател или ги изпрати — ще ги добавя в базата с описание. Изпращат се само имената, без стойностите.", 13.sp, 500, C.muted, line = 18.sp)
+        unknown.forEach { (name, unit, lab) ->
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.card).padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    T(name, 15.sp, 700, C.ink, maxLines = 1)
+                    T(listOf(unit, lab).filter { it.isNotEmpty() }.joinToString(" · "), 12.sp, 500, C.muted, maxLines = 1)
+                }
+                Box(Modifier.height(36.dp).clip(CircleShape).background(C.blueSoft).tap {
+                    val custom = "x:" + name.lowercase()
+                    Ui.pick = name to { real -> Store.learn(custom, real); Ui.toast = "Запомних: „$name“ е ${bg.anastasov.izsledvaniya.data.Markers.nameOf(real)}" }
+                }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) { T("Какво е?", 13.sp, 700, C.blueText) }
+            }
+        }
+        BigButton("Изпрати всички за добавяне", Ico.SHARE, onClick = { openUrl(ctx, bg.anastasov.izsledvaniya.data.MarkerDb.issueUrl(unknown)) }, bg = C.ink, fg = C.paper)
     }
 }

@@ -375,12 +375,15 @@ fun BrowserScreen(lab: String, user: String, pass: String, slipId: String?, star
     }
 }
 
-private class Row4(val markerId: String, val orig: bg.anastasov.izsledvaniya.data.Reading) {
+private class Row4(id: String, val orig: bg.anastasov.izsledvaniya.data.Reading) {
+    var markerId by mutableStateOf(id)
     val unit = orig.unit; val lo = orig.lo; val hi = orig.hi
     var value by mutableStateOf(orig.text ?: fmt(orig.value))
 
     /** The reading as edited: a changed number is a number; word results stay words. */
-    fun toReading(): bg.anastasov.izsledvaniya.data.Reading? {
+    fun toReading(): bg.anastasov.izsledvaniya.data.Reading? = raw()?.copy(markerId = markerId)
+
+    private fun raw(): bg.anastasov.izsledvaniya.data.Reading? {
         if (orig.text != null && value == orig.text) return orig
         val v = value.replace(',', '.').trim().toDoubleOrNull()
         return when {
@@ -399,6 +402,8 @@ fun ReviewScreen(d: Draft) {
     var date by remember(d) { mutableStateOf(d.date?.let { dateBg(it) } ?: "") }
     var lab by remember(d) { mutableStateOf(d.lab) }
     var pid by remember(d) { mutableStateOf(Store.current.value) }
+    var cond by remember(d) { mutableStateOf(listOf<String>()) }
+    var cycle by remember(d) { mutableStateOf("") }
     val add = LocalAdd.current
     androidx.compose.runtime.LaunchedEffect(Ui.pageAdd) {
         val p = Ui.pageAdd ?: return@LaunchedEffect
@@ -430,6 +435,11 @@ fun ReviewScreen(d: Draft) {
                     }
                 }
                 rows.forEachIndexed { i, r -> ReviewRow(r, Modifier.appear(i)) { rows.remove(r) } }
+                Column {
+                    T("Денят на изследването", 15.sp, 700, C.ink, Modifier.padding(top = 6.dp))
+                    T("Отбележи, ако нещо е било различно — ще ти казвам кои стойности може да са от това.", 13.sp, 500, C.muted, Modifier.padding(bottom = 8.dp), line = 18.sp)
+                    ConditionChips(cond, cycle, { k -> cond = if (k in cond) cond - k else cond + k }, { cycle = it })
+                }
                 if (d.source != "Сайт") {
                     T("Резултатът е на няколко страници?", 15.sp, 700, C.ink, Modifier.padding(top = 6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -443,7 +453,8 @@ fun ReviewScreen(d: Draft) {
         val parsedDate = parseDate(date)
         BigButton("Запази ${rows.size} показателя", Ico.CHECK, onClick = {
             val readings = rows.mapNotNull { it.toReading() }
-            val t = LabTest(Store.id(), pid, parsedDate ?: LocalDate.now().toString(), lab ?: "Друга", d.source, readings, System.currentTimeMillis())
+            val t = LabTest(Store.id(), pid, parsedDate ?: LocalDate.now().toString(), lab ?: "Друга", d.source, readings.distinctBy { it.markerId }, System.currentTimeMillis(),
+                cond = cond, cycleDay = if ("period" in cond) cycle.toIntOrNull() else null)
             Store.addTest(t)
             d.slipId?.let { sid -> Store.slips.firstOrNull { it.id == sid }?.let { Store.addSlip(it.copy(testId = t.id, profileId = pid)) } }
             Store.current.value = pid
@@ -471,6 +482,11 @@ private fun ReviewRow(r: Row4, modifier: Modifier, onDelete: () -> Unit) {
     ) {
         Column(Modifier.weight(1f)) {
             T(Markers.nameOf(r.markerId), 15.sp, 700, C.ink, maxLines = 1)
+            if (Markers.isCustom(r.markerId)) T("Не го познавам · натисни „Какво е?“", 12.sp, 700, C.blueText, maxLines = 1,
+                modifier = Modifier.tap {
+                    val custom = r.markerId
+                    Ui.pick = Markers.nameOf(custom) to { real -> Store.learn(custom, real); r.markerId = real; Ui.toast = "Запомних го" }
+                })
             val range = when {
                 r.lo != null && r.hi != null -> "норма ${fmt(r.lo)}–${fmt(r.hi)}"
                 r.hi != null -> "норма до ${fmt(r.hi)}"

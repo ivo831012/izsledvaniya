@@ -79,7 +79,15 @@ object Report {
             p.conditions.takeIf { it.isNotBlank() }?.let { "Заболявания: $it" },
             p.meds.takeIf { it.isNotBlank() }?.let { "Лекарства: $it" }
         )
-        facts.forEach { c.drawText(it, M, y, paint(10f)); y += 14f }
+        val extra = ArrayList<String>()
+        Store.vitalsOf(profileId, "bp").takeLast(5).takeIf { it.isNotEmpty() }?.let { l ->
+            extra += "Кръвно (последни): " + l.reversed().joinToString(", ") { "${fmt(it.a)}/${fmt(it.b ?: 0.0)} (${bg(it.time.take(10)).take(5)})" }
+        }
+        Store.vitalsOf(profileId, "weight").lastOrNull()?.let { extra += "Тегло: ${fmt(it.a)} кг (${bg(it.time.take(10))})" }
+        Store.medsOf(profileId).take(8).forEach { m ->
+            extra += "• ${m.name}${if (m.dose.isNotBlank()) " " + m.dose else ""} — от ${bg(m.start)}" + (m.end?.let { " до ${bg(it)}" } ?: ", взима в момента")
+        }
+        (facts + extra).forEach { c.drawText(it.take(110), M, y, paint(10f)); y += 14f }
         y += 10f
 
         // Table: name · newest · unit · norm · earlier dates

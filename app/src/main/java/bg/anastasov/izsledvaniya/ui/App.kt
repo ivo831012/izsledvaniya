@@ -59,6 +59,11 @@ sealed class Screen {
     data class Marker(val id: String) : Screen()
     data class Compare(val a: String, val b: String? = null) : Screen()
     data class Profile(val id: String) : Screen()
+    object Vitals : Screen()
+    object Meds : Screen()
+    object Calc : Screen()
+    object Panels : Screen()
+    data class Panel(val id: String) : Screen()
 }
 
 /** What was read from a sheet, waiting for the user to check it. */
@@ -76,6 +81,8 @@ object Ui {
     /** True while the user is adding one more page to the results being checked. */
     var appendPage by mutableStateOf(false)
     var pageAdd by mutableStateOf<bg.anastasov.izsledvaniya.data.ParsedSheet?>(null)
+    /** "Какво е това?": the name being asked about and what to do with the chosen marker. */
+    var pick by mutableStateOf<Pair<String, (String) -> Unit>?>(null)
 
     /** Several photos of one result sheet (page 1, 2, 3…) read together. */
     fun readFiles(ctx: Context, scope: CoroutineScope, uris: List<Uri>) {
@@ -175,7 +182,8 @@ private fun Screen.depth(): Int = when (this) {
     Screen.Settings, is Screen.System, is Screen.Test, is Screen.Slip -> 1
     is Screen.Browser -> 2
     is Screen.Review -> 3
-    Screen.Summary, Screen.Search, is Screen.Profile -> 1
+    Screen.Summary, Screen.Search, is Screen.Profile, Screen.Vitals, Screen.Meds, Screen.Calc, Screen.Panels -> 1
+    is Screen.Panel -> 2
     is Screen.Marker, is Screen.Compare -> 2
 }
 
@@ -185,14 +193,16 @@ fun App() {
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) { delay(1500); Ui.checkUpdate(ctx, scope, silent = true) }
+    LaunchedEffect(Unit) { delay(2500); bg.anastasov.izsledvaniya.data.MarkerDb.refresh() }
     LaunchedEffect(Ui.pendingUri) {
         Ui.pendingUri?.let { (u, m) -> Ui.pendingUri = null; Ui.readFile(ctx, scope, u, m) }
     }
 
     // From Резултати or Семейство, back goes to the home screen instead of closing the app.
     val onTab = Ui.stack.size == 1 && (Ui.top == Screen.Results || Ui.top == Screen.Family)
-    BackHandler(enabled = Ui.sheet || Ui.stack.size > 1 || onTab) {
+    BackHandler(enabled = Ui.pick != null || Ui.sheet || Ui.stack.size > 1 || onTab) {
         when {
+            Ui.pick != null -> Ui.pick = null
             Ui.sheet -> Ui.sheet = false
             Ui.stack.size > 1 -> Ui.back()
             else -> Ui.tab(Screen.Home)
@@ -230,10 +240,17 @@ fun App() {
                 is Screen.Marker -> MarkerScreen(s.id)
                 is Screen.Compare -> CompareScreen(s.a, s.b)
                 is Screen.Profile -> ProfileScreen(s.id)
+                Screen.Vitals -> VitalsScreen()
+                Screen.Meds -> MedsScreen()
+                Screen.Calc -> CalcScreen()
+                Screen.Panels -> PanelsScreen()
+                is Screen.Panel -> PanelScreen(s.id)
             }
         }
 
         AddSheet(visible = Ui.sheet, onClose = { Ui.sheet = false })
+
+        Ui.pick?.let { (hint, done) -> MarkerPicker(hint, { Ui.pick = null }) { id -> Ui.pick = null; done(id) } }
 
         Ui.busy?.let { BusyOverlay(it) }
 

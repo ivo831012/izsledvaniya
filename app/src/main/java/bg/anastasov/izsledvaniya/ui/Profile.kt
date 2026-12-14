@@ -53,6 +53,8 @@ fun ProfileScreen(id: String) {
     var conditions by remember(id) { mutableStateOf(p0.conditions) }
     var meds by remember(id) { mutableStateOf(p0.meds) }
     var months by remember(id) { mutableStateOf(p0.remindMonths) }
+    var sex by remember(id) { mutableStateOf(p0.sex) }
+    var born by remember(id) { mutableStateOf(p0.birthYear) }
     val ask = rememberNotifyAsk()
 
     fun save() {
@@ -60,7 +62,8 @@ fun ProfileScreen(id: String) {
         Store.updateProfile(
             Store.profile(id).copy(
                 name = name.trim().ifEmpty { p0.name }, blood = blood, height = height.trim(), weight = weight.trim(),
-                allergies = allergies.trim(), conditions = conditions.trim(), meds = meds.trim(), remindMonths = months
+                allergies = allergies.trim(), conditions = conditions.trim(), meds = meds.trim(), remindMonths = months,
+                sex = sex, birthYear = born.trim()
             )
         )
     }
@@ -71,6 +74,13 @@ fun ProfileScreen(id: String) {
             Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 BloodCard(group, rh, { group = it }, { rh = it })
                 Field("Име", name, { name = it })
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) {
+                    Box(Modifier.weight(1f)) { Field("Година на раждане", born, { born = it.filter { c -> c.isDigit() }.take(4) }, keyboard = KeyboardType.Number) }
+                    Row(Modifier.padding(bottom = 7.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Pill("Мъж", sex == "m", { sex = if (sex == "m") "" else "m" })
+                        Pill("Жена", sex == "f", { sex = if (sex == "f") "" else "f" })
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(Modifier.weight(1f)) { Field("Ръст, см", height, { height = it.filter { c -> c.isDigit() } }, keyboard = KeyboardType.Number) }
                     Box(Modifier.weight(1f)) { Field("Тегло, кг", weight, { weight = it.filter { c -> c.isDigit() || c == ',' || c == '.' } }, keyboard = KeyboardType.Decimal) }

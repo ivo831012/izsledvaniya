@@ -139,8 +139,9 @@ fun HomeScreen() {
                         }
                     }
                 }
-                Spacer(Modifier.height(20.dp))
             }
+            ToolsGrid(pid, Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp))
+            Spacer(Modifier.height(20.dp))
         }
         BottomBar(active = "home")
     }

@@ -185,6 +185,7 @@ fun TestScreen(id: String) {
         }
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             TestNoteCard(t.id, t.note)
+            TestConditionsCard(t)
             if (Store.testsOf(t.profileId).size > 1) {
                 BigButton("Сравни с друго изследване", Ico.COMPARE, onClick = { Ui.go(Screen.Compare(t.id)) }, bg = C.blueSoft, fg = C.blueText)
             }

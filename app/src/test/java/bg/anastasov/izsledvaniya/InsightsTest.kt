@@ -35,3 +35,24 @@ class InfoTest {
         assertTrue("Без описание: $missing", missing.isEmpty())
     }
 }
+
+class MarkerDbTest {
+    @Test
+    fun onlineBaseIsValidAndComplete() {
+        val f = listOf(java.io.File("../markers.json"), java.io.File("markers.json")).first { it.exists() }
+        val (ms, info) = bg.anastasov.izsledvaniya.data.MarkerDb.parse(org.json.JSONObject(f.readText()))
+        val ids = ms.map { it.id }.toSet()
+        val missing = bg.anastasov.izsledvaniya.data.Markers.builtIn.map { it.id }.filter { it !in ids }
+        assertTrue("Липсват в markers.json: $missing", missing.isEmpty())
+        assertTrue(info.values.all { it.about.isNotBlank() })
+        assertEquals(ids.size, ms.size)
+    }
+
+    @Test
+    fun learnedNameIsRecognised() {
+        bg.anastasov.izsledvaniya.data.Markers.setLearned(mapOf(bg.anastasov.izsledvaniya.data.Text.norm("лош холестерол фракция") to "ldl"))
+        val p = bg.anastasov.izsledvaniya.data.Parser.parse("Лош холестерол фракция 3,1 mmol/L 0 - 3,0")
+        assertTrue(p.readings.any { it.markerId == "ldl" })
+        bg.anastasov.izsledvaniya.data.Markers.setLearned(emptyMap())
+    }
+}

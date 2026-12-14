@@ -65,6 +65,8 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import bg.anastasov.izsledvaniya.data.Advice
 import bg.anastasov.izsledvaniya.data.Info
+import bg.anastasov.izsledvaniya.data.Conditions
+import bg.anastasov.izsledvaniya.data.Med
 import bg.anastasov.izsledvaniya.data.LabTest
 import bg.anastasov.izsledvaniya.data.Markers
 import bg.anastasov.izsledvaniya.data.Reading
@@ -117,7 +119,9 @@ fun MarkerScreen(id: String) {
             })
 
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (Markers.isCustom(id)) UnknownCard(id, hist.lastOrNull()?.second)
             if (last != null) BigValue(last, hist)
+            if (last != null) ConditionHint(Conditions.explain(hist.last().second, id))
 
             if (numeric.isNotEmpty()) {
                 val shape = RoundedCornerShape(22.dp)
@@ -128,7 +132,7 @@ fun MarkerScreen(id: String) {
                         if (person.targets[id] != null) { Spacer(Modifier.width(10.dp)); Legend(C.red, "цел") }
                         if (numeric.size >= 3) { Spacer(Modifier.width(10.dp)); Legend(C.sky, "посока") }
                     }
-                    LineChart(numeric, person.targets[id], picked, { picked = it }, Modifier.padding(top = 12.dp).fillMaxWidth().height(220.dp))
+                    LineChart(numeric, person.targets[id], picked, { picked = it }, Modifier.padding(top = 12.dp).fillMaxWidth(), Store.medsOf(pid))
                     val sel = picked?.let { numeric.getOrNull(it) } ?: numeric.last()
                     PointDetail(sel.first, sel.second)
                 }
@@ -211,23 +215,32 @@ private fun PointDetail(r: Reading, t: LabTest) {
         Column(Modifier.weight(1f)) {
             T("${dateBg(t.date)} · ${t.lab}", 13.sp, 700, C.ink)
             if (t.note.isNotBlank()) T("📝 " + t.note, 13.sp, 500, C.muted, line = 18.sp)
+            Conditions.explain(t, r.markerId).forEach { T("⚠ $it", 12.sp, 500, C.muted, line = 16.sp) }
         }
         T(fmt(r.value), 18.sp, 900, if (r.bad()) C.redText else C.blueText)
     }
 }
 
 /**
- * The marker over time: the lab's norm as a soft band, the personal goal as a dashed line,
- * the direction as a straight trend line, and a ring on tests that have a note.
+ * The marker over time, on a real time axis: the lab's norm as a soft band, the personal goal as a dashed line,
+ * the direction as a straight trend line, a ring on tests that have a note, and medicines as bands underneath.
  */
 @Composable
 fun LineChart(
-    hist: List<Pair<Reading, LabTest>>, target: Pair<Double, Boolean>?, picked: Int?, onPick: (Int) -> Unit, modifier: Modifier = Modifier
+    hist: List<Pair<Reading, LabTest>>, target: Pair<Double, Boolean>?, picked: Int?, onPick: (Int) -> Unit,
+    modifier: Modifier = Modifier, meds: List<Med> = emptyList()
 ) {
     val measurer = rememberTextMeasurer()
     val grow = remember(hist.size) { Animatable(0f) }
     LaunchedEffect(hist.size) { grow.animateTo(1f, tween(900, easing = FastOutSlowInEasing)) }
     val vals = hist.map { it.first.value }
+    val days = hist.map { runCatching { LocalDate.parse(it.second.date).toEpochDay() }.getOrDefault(0L) }
+    val today = LocalDate.now().toEpochDay()
+    var d0 = days.min(); var d1 = days.max()
+    if (d1 - d0 < 30) { d0 -= 15; d1 += 15 }
+    val dPad = (d1 - d0) / 20; d0 -= dPad; d1 += dPad
+    fun day(iso: String) = runCatching { LocalDate.parse(iso).toEpochDay() }.getOrNull()
+    val lanes = meds.filter { m -> val s0 = day(m.start) ?: return@filter false; val e0 = m.end?.let { day(it) } ?: today; s0 <= d1 && e0 >= d0 }.take(4)
     val lo = hist.last().first.lo; val hi = hist.last().first.hi
     var min = (vals + listOfNotNull(lo, hi, target?.first)).min()
     var max = (vals + listOfNotNull(lo, hi, target?.first)).max()
@@ -235,43 +248,51 @@ fun LineChart(
     val pad = (max - min) * 0.15; min -= pad; max += pad
     val small = TextStyle(fontFamily = Golos, fontWeight = FontWeight(700), fontSize = 10.sp, color = C.muted)
     val valStyle = TextStyle(fontFamily = Golos, fontWeight = FontWeight(900), fontSize = 12.sp, color = C.ink)
+    val medColors = listOf(Color(0xFF7C5CD6), Color(0xFF1E9E6A), Color(0xFFE08A1E), Color(0xFFD6457C))
 
-    Canvas(modifier.pointerInput(hist.size) {
+    Canvas(modifier.height((220 + lanes.size * 20).dp).pointerInput(hist.size) {
         detectTapGestures { o ->
             val left = 8.dp.toPx(); val right = size.width - 8.dp.toPx()
-            val n = hist.size
-            if (n == 1) onPick(0) else {
-                val i = Math.round((o.x - left) / (right - left) * (n - 1)).coerceIn(0, n - 1)
-                onPick(i)
-            }
+            val xs = days.map { left + (it - d0).toFloat() / (d1 - d0) * (right - left) }
+            onPick(xs.indices.minByOrNull { Math.abs(xs[it] - o.x) } ?: 0)
         }
     }) {
         val left = 8.dp.toPx(); val right = size.width - 8.dp.toPx()
-        val top = 18.dp.toPx(); val bottom = size.height - 22.dp.toPx()
+        val top = 18.dp.toPx(); val bottom = 198.dp.toPx()
         fun yOf(v: Double) = (bottom - (v - min) / (max - min) * (bottom - top)).toFloat()
-        fun xOf(i: Int) = if (hist.size == 1) (left + right) / 2 else left + i * (right - left) / (hist.size - 1)
+        fun xOfDay(d: Long) = left + (d - d0).toFloat() / (d1 - d0) * (right - left)
+        fun xOf(i: Int) = xOfDay(days[i])
 
-        // Norm band
         if (lo != null || hi != null) {
             val y1 = yOf(hi ?: max); val y2 = yOf(lo ?: min)
             drawRoundRect(C.zone.copy(alpha = 0.55f), Offset(0f, y1), Size(size.width, y2 - y1), androidx.compose.ui.geometry.CornerRadius(10.dp.toPx()))
             hi?.let { drawText(measurer, fmt(it), Offset(size.width - 30.dp.toPx(), yOf(it) + 2.dp.toPx()), small.copy(color = C.blueText)) }
             lo?.let { drawText(measurer, fmt(it), Offset(size.width - 30.dp.toPx(), yOf(it) - 14.dp.toPx()), small.copy(color = C.blueText)) }
         }
-        // Goal
+        // Medicine periods: a faint column over the chart and a labelled band underneath.
+        lanes.forEachIndexed { k, m ->
+            val col = medColors[k % medColors.size]
+            val xs = xOfDay(day(m.start)!!).coerceIn(0f, size.width)
+            val xe = xOfDay(m.end?.let { day(it) } ?: today).coerceIn(0f, size.width)
+            drawRect(col.copy(alpha = 0.07f), Offset(xs, top), Size((xe - xs).coerceAtLeast(2f), bottom - top))
+            val y = bottom + 26.dp.toPx() + k * 20.dp.toPx()
+            drawRoundRect(col.copy(alpha = 0.85f), Offset(xs, y), Size((xe - xs).coerceAtLeast(6.dp.toPx()), 6.dp.toPx()), androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()))
+            val label = m.name + if (m.dose.isNotBlank()) " " + m.dose else ""
+            val w = measurer.measure(label, small).size.width
+            drawText(measurer, label, Offset(xs.coerceIn(0f, (size.width - w).coerceAtLeast(0f)), y + 7.dp.toPx()), small.copy(color = col))
+        }
         target?.let { (v, _) ->
             drawLine(C.red, Offset(0f, yOf(v)), Offset(size.width, yOf(v)), 2.dp.toPx(), StrokeCap.Round, PathEffect.dashPathEffect(floatArrayOf(10f, 10f)))
         }
-        // Trend (least squares over the order of tests)
         if (hist.size >= 3) {
-            val n = hist.size; val xs = (0 until n).map { it.toDouble() }
+            val xs = days.map { it.toDouble() }
             val mx = xs.average(); val my = vals.average()
             val sxx = xs.sumOf { (it - mx) * (it - mx) }
             val k = if (sxx == 0.0) 0.0 else xs.indices.sumOf { (xs[it] - mx) * (vals[it] - my) } / sxx
             val b = my - k * mx
-            drawLine(C.sky, Offset(xOf(0), yOf(b)), Offset(xOf(n - 1), yOf(b + k * (n - 1))), 2.dp.toPx(), StrokeCap.Round, PathEffect.dashPathEffect(floatArrayOf(4f, 12f)))
+            val a0 = days.first(); val a1 = days.last()
+            drawLine(C.sky, Offset(xOfDay(a0), yOf(b + k * a0)), Offset(xOfDay(a1), yOf(b + k * a1)), 2.dp.toPx(), StrokeCap.Round, PathEffect.dashPathEffect(floatArrayOf(4f, 12f)))
         }
-        // Line, revealed from left to right
         clipRect(right = left + (right - left + 16.dp.toPx()) * grow.value) {
             val path = Path()
             hist.forEachIndexed { i, (r, _) -> if (i == 0) path.moveTo(xOf(i), yOf(r.value)) else path.lineTo(xOf(i), yOf(r.value)) }
@@ -279,7 +300,7 @@ fun LineChart(
             hist.forEachIndexed { i, (r, t) ->
                 val c = Offset(xOf(i), yOf(r.value))
                 val sel = picked == i || (picked == null && i == hist.lastIndex)
-                if (t.note.isNotBlank()) drawCircle(C.ink, 11.dp.toPx(), c, style = Stroke(1.5f.dp.toPx()))
+                if (t.note.isNotBlank() || t.cond.isNotEmpty()) drawCircle(C.ink, 11.dp.toPx(), c, style = Stroke(1.5f.dp.toPx()))
                 drawCircle(Color.White, (if (sel) 8 else 6).dp.toPx(), c)
                 drawCircle(if (r.bad()) C.red else C.blueText, (if (sel) 6 else 4).dp.toPx(), c)
                 if (sel || hist.size <= 6) {
@@ -289,13 +310,12 @@ fun LineChart(
                 }
             }
         }
-        // Dates: first, last and the picked one
         val idx = listOfNotNull(0, hist.lastIndex.takeIf { it > 0 }, picked).distinct()
         idx.forEach { i ->
             val t = hist[i].second
             val txt = "${monthBg(t.date)} ${t.date.take(4).drop(2)}"
             val w = measurer.measure(txt, small).size.width
-            drawText(measurer, txt, Offset((xOf(i) - w / 2).coerceIn(0f, size.width - w), bottom + 6.dp.toPx()), small)
+            drawText(measurer, txt, Offset((xOf(i) - w / 2).coerceIn(0f, size.width - w), bottom + 4.dp.toPx()), small)
         }
     }
 }

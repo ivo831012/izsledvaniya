@@ -34,7 +34,8 @@ class Marker(
 )
 
 object Markers {
-    val all: List<Marker> = listOf(
+    /** The markers built into the app — the fallback when the online base is not downloaded yet. */
+    val builtIn: List<Marker> = listOf(
         // Кръв
         Marker("hgb", "Хемоглобин", Sys.BLOOD, "g/L", listOf("хемоглобин", "hgb", "hb"),
             "Белтъкът в червените кръвни клетки, който носи кислорода.",
@@ -221,7 +222,8 @@ object Markers {
         Marker("ige", "Общ IgE", Sys.INFLAM, "IU/mL", listOf("общ ige", "ige"), "Антитела, свързани с алергиите.")
     )
 
-    val byId: Map<String, Marker> = all.associateBy { it.id }
+    @Volatile var all: List<Marker> = builtIn; private set
+    @Volatile var byId: Map<String, Marker> = all.associateBy { it.id }; private set
 
     /** Values the app does not know yet keep the lab's own name, under an id like "x:име". */
     fun isCustom(id: String) = id.startsWith("x:")
@@ -229,16 +231,43 @@ object Markers {
     fun sysOf(id: String): Sys = byId[id]?.sys ?: Sys.OTHER
 
     /** Aliases, normalized and longest first, so "ldl-холестерол" wins over "холестерол". */
-    val aliasIndex: List<Pair<String, Marker>> =
-        all.filter { it.sys != Sys.URINE && it.sys != Sys.REPRO }.flatMap { m -> m.aliases.map { Text.norm(it) to m } }.sortedByDescending { it.first.length }
-
+    @Volatile var aliasIndex: List<Pair<String, Marker>> = emptyList(); private set
     /** Inside a urine section the same words (глюкоза, левкоцити…) mean the urine markers. */
-    val urineIndex: List<Pair<String, Marker>> =
-        all.filter { it.sys == Sys.URINE }.flatMap { m -> m.aliases.map { Text.norm(it) to m } }.sortedByDescending { it.first.length }
-
+    @Volatile var urineIndex: List<Pair<String, Marker>> = emptyList(); private set
     /** Used only when the sheet is a spermogram. */
-    val spermIndex: List<Pair<String, Marker>> =
-        all.filter { it.sys == Sys.REPRO }.flatMap { m -> m.aliases.map { Text.norm(it) to m } }.sortedByDescending { it.first.length }
+    @Volatile var spermIndex: List<Pair<String, Marker>> = emptyList(); private set
+
+    private fun index(list: List<Marker>) = list.flatMap { m -> m.aliases.map { Text.norm(it) to m } }.sortedByDescending { it.first.length }
+
+    private var remote: List<Marker> = emptyList()
+    /** Names the person connected by hand ("това е LDL"), normalized name → marker id. */
+    private var learned: Map<String, String> = emptyMap()
+
+    init { rebuild() }
+
+    @Synchronized
+    private fun rebuild() {
+        val merged = LinkedHashMap<String, Marker>()
+        builtIn.forEach { merged[it.id] = it }
+        remote.forEach { r ->
+            val old = merged[r.id]
+            merged[r.id] = if (old == null) r else Marker(
+                r.id, r.name.ifEmpty { old.name }, r.sys, r.unit.ifEmpty { old.unit }, (old.aliases + r.aliases).distinct(),
+                old.about, old.low, old.high, r.refLo ?: old.refLo, r.refHi ?: old.refHi
+            )
+        }
+        learned.forEach { (alias, id) ->
+            merged[id]?.let { m -> merged[id] = Marker(m.id, m.name, m.sys, m.unit, (m.aliases + alias).distinct(), m.about, m.low, m.high, m.refLo, m.refHi) }
+        }
+        all = merged.values.toList()
+        byId = all.associateBy { it.id }
+        aliasIndex = index(all.filter { it.sys != Sys.URINE && it.sys != Sys.REPRO })
+        urineIndex = index(all.filter { it.sys == Sys.URINE })
+        spermIndex = index(all.filter { it.sys == Sys.REPRO })
+    }
+
+    fun setRemote(list: List<Marker>) { remote = list; rebuild() }
+    fun setLearned(map: Map<String, String>) { learned = map; rebuild() }
 
     /** Differential counts come twice on a sheet: as a percent and as a count. */
     val diffAbs = mapOf("neu" to "neu_a", "lym" to "lym_a", "mon" to "mon_a", "eos" to "eos_a", "bas" to "bas_a")

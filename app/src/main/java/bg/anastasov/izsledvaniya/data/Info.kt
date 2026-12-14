@@ -430,7 +430,15 @@ object Info {
         "s_ph" to i("Киселинността на пробата.", "Възпаление на простатата или семенните мехурчета.", "Запушване на семенните пътища.")
     )
 
-    fun of(id: String): MarkerInfo? = map[id]
+    /** Explanations from the online base (markers.json in GitHub) win over the built-in ones. */
+    @Volatile var online: Map<String, MarkerInfo> = emptyMap()
+
+    fun of(id: String): MarkerInfo? {
+        val o = online[id]; val b = map[id]
+        if (o == null) return b
+        if (b == null) return o
+        return MarkerInfo(o.about.ifEmpty { b.about }, o.high.ifEmpty { b.high }, o.low.ifEmpty { b.low })
+    }
 
     /** Every marker the app knows, with its explanation. Used by tests to keep the list complete. */
     val ids: Set<String> get() = map.keys

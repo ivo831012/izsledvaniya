@@ -124,6 +124,9 @@ object Ico {
     const val UPLOAD = "M12 4v11M7.5 8.5L12 4l4.5 4.5M5 20h14"
     const val SUMMARY = "M4 5h16M4 10h10M4 15h16M4 20h7"
     const val TARGET = "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0 -18zM12 7.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0 -9zM12 11.5a0.5 0.5 0 1 1 0 1 0.5 0.5 0 0 1 0 -1z"
+    const val PILL = "M10.5 4.5a5 5 0 0 1 7 7l-6 6a5 5 0 0 1 -7 -7zM7.5 10.5l6 6"
+    const val CALC = "M6 3h12v18H6zM9 7h6M9 11h.01M12 11h.01M15 11h.01M9 14.5h.01M12 14.5h.01M15 14.5h.01M9 18h.01M12 18h.01M15 18h.01"
+    const val LIST = "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"
     const val UP = "M12 19V5M6 11l6-6 6 6"
     const val DOWNARROW = "M12 5v14M6 13l6 6 6-6"
 
