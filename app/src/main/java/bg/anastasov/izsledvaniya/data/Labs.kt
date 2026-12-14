@@ -1,0 +1,74 @@
+package bg.anastasov.izsledvaniya.data
+
+import android.webkit.CookieManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayInputStream
+import java.net.HttpURLConnection
+import java.net.URL
+
+/** Where each lab shows results online. */
+object Labs {
+    val portals = mapOf(
+        "Цибалаб" to "https://res.mdlcibalab.com/",
+        "Неоклиник" to "https://web.neoclinic.bg/login",
+        "Рамус" to "https://www.ramus.bg/"
+    )
+
+    fun portal(lab: String): String = portals[lab] ?: "https://www.google.com/search?q=" + java.net.URLEncoder.encode("$lab резултати онлайн", "UTF-8")
+
+    private fun js(s: String) = "'" + s.replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+    /** Fills the first visible user field and the password on the page, firing the events modern sites listen to. */
+    fun fillScript(user: String, pass: String): String = """
+        (function(){
+          function vis(e){var r=e.getBoundingClientRect();return r.width>0&&r.height>0&&!e.disabled&&!e.readOnly;}
+          function set(e,v){var p=Object.getPrototypeOf(e);var d=Object.getOwnPropertyDescriptor(p,'value');
+            if(d&&d.set){d.set.call(e,v);}else{e.value=v;}
+            e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));}
+          var all=[].slice.call(document.querySelectorAll('input')).filter(vis);
+          var pw=all.filter(function(e){return e.type==='password';})[0];
+          var txt=all.filter(function(e){return ['text','email','number','tel',''].indexOf(e.type)>=0;});
+          var u=null;
+          if(pw){var i=all.indexOf(pw);for(var k=i-1;k>=0;k--){if(txt.indexOf(all[k])>=0){u=all[k];break;}}}
+          if(!u)u=txt[0];
+          if(u)set(u,${js(user)});
+          if(pw)set(pw,${js(pass)});
+          return (u?1:0)+(pw?2:0);
+        })();
+    """.trimIndent()
+
+    /** Text of the page and of any same-site frames inside it. */
+    const val textScript = """
+        (function(){
+          var out=document.body?document.body.innerText:'';
+          [].slice.call(document.querySelectorAll('iframe,frame')).forEach(function(f){
+            try{out+='\n'+f.contentDocument.body.innerText;}catch(e){}
+          });
+          return out;
+        })();
+    """
+
+    /** Downloads a file the portal offers (usually the result PDF) with the portal's login cookies. */
+    suspend fun download(url: String, userAgent: String): ByteArray? = withContext(Dispatchers.IO) {
+        runCatching {
+            var c = URL(url).openConnection() as HttpURLConnection
+            var hops = 0
+            while (true) {
+                c.instanceFollowRedirects = false
+                CookieManager.getInstance().getCookie(c.url.toString())?.let { c.setRequestProperty("Cookie", it) }
+                c.setRequestProperty("User-Agent", userAgent)
+                c.connectTimeout = 15000; c.readTimeout = 30000
+                if (c.responseCode in 300..399 && hops < 5) {
+                    val loc = URL(c.url, c.getHeaderField("Location")); c.disconnect()
+                    c = loc.openConnection() as HttpURLConnection; hops++
+                } else break
+            }
+            c.inputStream.use { it.readBytes() }.also { c.disconnect() }
+        }.getOrNull()
+    }
+
+    fun isPdf(b: ByteArray) = b.size > 4 && b[0] == '%'.code.toByte() && b[1] == 'P'.code.toByte() && b[2] == 'D'.code.toByte() && b[3] == 'F'.code.toByte()
+
+    fun stream(b: ByteArray) = ByteArrayInputStream(b)
+}

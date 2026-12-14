@@ -1,0 +1,89 @@
+package bg.anastasov.izsledvaniya.data
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.net.Uri
+import androidx.exifinterface.media.ExifInterface
+import com.googlecode.tesseract.android.TessBaseAPI
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.text.PDFTextStripper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.InputStream
+
+/** Turns photos and PDFs into plain text, all on the phone. */
+object Reader {
+    private fun tessDir(ctx: Context): File {
+        val dir = File(ctx.filesDir, "ocr")
+        val td = File(dir, "tessdata").apply { mkdirs() }
+        for (lang in listOf("bul", "eng")) {
+            val f = File(td, "$lang.traineddata")
+            if (!f.exists() || f.length() == 0L) {
+                ctx.assets.open("tessdata/$lang.traineddata").use { inp -> f.outputStream().use { inp.copyTo(it) } }
+            }
+        }
+        return dir
+    }
+
+    /** Loads a photo upright, at a size OCR likes, in high-contrast grey. */
+    fun loadBitmap(ctx: Context, uri: Uri, maxSide: Int = 2400): Bitmap? = runCatching {
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+        var sample = 1
+        while (maxOf(opts.outWidth, opts.outHeight) / sample > maxSide * 2) sample *= 2
+        val raw = ctx.contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+        } ?: return null
+        val rot = ctx.contentResolver.openInputStream(uri)?.use { rotationOf(it) } ?: 0
+        val scale = minOf(1f, maxSide.toFloat() / maxOf(raw.width, raw.height))
+        val m = Matrix().apply { postScale(scale, scale); postRotate(rot.toFloat()) }
+        val upright = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true)
+        val grey = Bitmap.createBitmap(upright.width, upright.height, Bitmap.Config.ARGB_8888)
+        val cm = ColorMatrix().apply { setSaturation(0f) }
+        val contrast = 1.35f; val t = (1f - contrast) * 128f
+        cm.postConcat(ColorMatrix(floatArrayOf(contrast, 0f, 0f, 0f, t, 0f, contrast, 0f, 0f, t, 0f, 0f, contrast, 0f, t, 0f, 0f, 0f, 1f, 0f)))
+        Canvas(grey).drawBitmap(upright, 0f, 0f, Paint().apply { colorFilter = ColorMatrixColorFilter(cm) })
+        grey
+    }.getOrNull()
+
+    private fun rotationOf(s: InputStream): Int = runCatching {
+        when (ExifInterface(s).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> 90
+            ExifInterface.ORIENTATION_ROTATE_180 -> 180
+            ExifInterface.ORIENTATION_ROTATE_270 -> 270
+            else -> 0
+        }
+    }.getOrDefault(0)
+
+    suspend fun ocr(ctx: Context, uri: Uri): String = withContext(Dispatchers.Default) {
+        val bmp = loadBitmap(ctx, uri) ?: return@withContext ""
+        val api = TessBaseAPI()
+        try {
+            if (!api.init(tessDir(ctx).absolutePath, "bul+eng")) return@withContext ""
+            api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_AUTO)
+            api.setImage(bmp)
+            api.getUTF8Text().orEmpty()
+        } finally {
+            api.recycle()
+        }
+    }
+
+    suspend fun pdfText(ctx: Context, input: () -> InputStream?): String = withContext(Dispatchers.IO) {
+        runCatching {
+            PDFBoxResourceLoader.init(ctx.applicationContext)
+            input()?.use { s ->
+                PDDocument.load(s).use { doc ->
+                    PDFTextStripper().apply { setSortByPosition(true) }.getText(doc)
+                }
+            }.orEmpty()
+        }.getOrDefault("")
+    }
+}

@@ -1,0 +1,345 @@
+package bg.anastasov.izsledvaniya.ui
+
+import android.annotation.SuppressLint
+import android.net.Uri
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.FileProvider
+import bg.anastasov.izsledvaniya.data.LabTest
+import bg.anastasov.izsledvaniya.data.Labs
+import bg.anastasov.izsledvaniya.data.Markers
+import bg.anastasov.izsledvaniya.data.Reader
+import bg.anastasov.izsledvaniya.data.Slip
+import bg.anastasov.izsledvaniya.data.SlipLogin
+import bg.anastasov.izsledvaniya.data.Status
+import bg.anastasov.izsledvaniya.data.Store
+import bg.anastasov.izsledvaniya.data.status
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import java.io.File
+import java.time.LocalDate
+
+/** The sheet behind the red "Добави" button. */
+@Composable
+fun AddSheet(visible: Boolean, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var photoUri by remember { mutableStateOf<Uri?>(null) }
+    var forSlip by remember { mutableStateOf(false) }
+
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val u = photoUri
+        if (ok && u != null) Ui.readFile(ctx, scope, u, "image/jpeg", slip = forSlip)
+    }
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u ->
+        if (u != null) Ui.readFile(ctx, scope, u, "image/*", slip = forSlip)
+    }
+    val pdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
+        if (u != null) Ui.readFile(ctx, scope, u, "application/pdf")
+    }
+
+    fun shoot(slip: Boolean) {
+        forSlip = slip
+        val dir = File(ctx.cacheDir, "photo").apply { mkdirs() }
+        dir.listFiles()?.forEach { it.delete() }
+        val f = File(dir, "p${System.currentTimeMillis()}.jpg")
+        val u = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f)
+        photoUri = u
+        onClose()
+        runCatching { camera.launch(u) }.onFailure { Ui.toast = "Няма приложение за камера" }
+    }
+
+    SheetFrame(visible, onClose) {
+        T("Добави изследване", 22.sp, 900, C.ink, Modifier.padding(bottom = 12.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            AddOption(Ico.SLIP, "Снимай картончето", "Влизам в сайта на лабораторията и взимам резултатите", 0) { shoot(true) }
+            AddOption(Ico.CAMERA, "Снимай резултата", "Хартиеният лист — разпознавам показателите", 1) { shoot(false) }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SmallOption(Ico.FILE, "PDF файл", Modifier.weight(1f)) { onClose(); pdf.launch(arrayOf("application/pdf")) }
+                SmallOption(Ico.CHART, "Снимка от галерията", Modifier.weight(1f)) { forSlip = false; onClose(); gallery.launch("image/*") }
+            }
+            SmallOption(Ico.GLOBE, "Влез ръчно в сайта на лабораторията", Modifier.fillMaxWidth()) {
+                onClose(); Ui.go(Screen.Slip(SlipLogin(null, "", "")))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmallOption(d: String, title: String, modifier: Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        modifier.height(56.dp).soft(shape).clip(shape).background(C.card).tap(scaleTo = 0.97f, onClick = onClick).padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Icon(d, C.blueText, 20.dp)
+        T(title, 14.sp, 700, C.ink, maxLines = 2, line = 17.sp)
+    }
+}
+
+@Composable
+fun Field(label: String, value: String, onChange: (String) -> Unit, secret: Boolean = false, keyboard: KeyboardType = KeyboardType.Text) {
+    var show by remember { mutableStateOf(false) }
+    Column {
+        T(label, 13.sp, 700, C.muted, Modifier.padding(bottom = 6.dp))
+        Row(
+            Modifier.fillMaxWidth().height(54.dp).clip(RoundedCornerShape(16.dp)).background(C.card).border(2.dp, C.line, RoundedCornerShape(16.dp)).padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            BasicTextField(
+                value, onChange, Modifier.weight(1f), singleLine = true,
+                textStyle = TextStyle(fontFamily = Golos, fontWeight = FontWeight(700), fontSize = 17.sp, color = C.ink),
+                cursorBrush = SolidColor(C.sky),
+                visualTransformation = if (secret && !show) PasswordVisualTransformation() else VisualTransformation.None,
+                keyboardOptions = KeyboardOptions(keyboardType = keyboard)
+            )
+            if (secret) T(if (show) "Скрий" else "Покажи", 13.sp, 700, C.blueText, Modifier.tap { show = !show })
+        }
+    }
+}
+
+@Composable
+fun LabChips(selected: String?, onPick: (String) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Store.labs.forEach { l -> Pill(l, l == selected, { onPick(l) }) }
+    }
+}
+
+/** What the slip says: lab, user and password. The user checks it, then we open the lab's site. */
+@Composable
+fun SlipScreen(login: SlipLogin, slipId: String?) {
+    var lab by remember { mutableStateOf(login.lab) }
+    var user by remember { mutableStateOf(login.user) }
+    var pass by remember { mutableStateOf(login.pass) }
+    val read = login.user.isNotEmpty() || login.pass.isNotEmpty()
+    Column(Modifier.fillMaxSize().imePadding()) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            ScreenTop("Картончето", if (read) "Провери дали съм прочел правилно" else "Попълни данните от талона", Ico.SLIP)
+            Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column {
+                    T("Лаборатория", 13.sp, 700, C.muted, Modifier.padding(bottom = 6.dp))
+                    LabChips(lab) { lab = it }
+                }
+                Field("Потребител / номер", user, { user = it.trim() })
+                Field("Парола", pass, { pass = it.trim() }, secret = true)
+                T("Данните остават само на този телефон.", 13.sp, 500, C.muted)
+            }
+        }
+        BigButton("Вземи резултатите", Ico.DOWN, onClick = {
+            val l = lab ?: return@BigButton
+            val id = slipId ?: Store.id()
+            Store.addSlip(Slip(id, Store.current.value, l, user, pass, System.currentTimeMillis(), null))
+            Ui.go(Screen.Browser(l, user, pass, id))
+        }, modifier = Modifier.navigationBarsPadding().padding(20.dp), enabled = lab != null)
+    }
+}
+
+/** The lab's own website inside the app: we fill the login and take the results from the page or its PDF. */
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+fun BrowserScreen(lab: String, user: String, pass: String, slipId: String?) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var web by remember { mutableStateOf<WebView?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var title by remember { mutableStateOf(lab) }
+
+    fun fill() { web?.evaluateJavascript(Labs.fillScript(user, pass), null) }
+    fun take() {
+        web?.evaluateJavascript(Labs.textScript) { res ->
+            val text = runCatching { JSONArray("[$res]").getString(0) }.getOrDefault("")
+            Ui.openText(text, "Сайт", slipId, lab)
+        }
+    }
+
+    DisposableEffect(Unit) { onDispose { web?.destroy() } }
+
+    Column(Modifier.fillMaxSize().background(C.paper)) {
+        Row(
+            Modifier.fillMaxWidth().background(C.sky).statusBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            RoundButton(Ico.BACK, "Назад", { if (web?.canGoBack() == true) web?.goBack() else Ui.back() })
+            Column(Modifier.weight(1f)) {
+                T(lab, 18.sp, 900, C.ink)
+                T(if (loading) "Зареждам…" else title, 12.sp, 500, C.ink, maxLines = 1)
+            }
+            RoundButton(Ico.KEY, "Попълни", { fill(); Ui.toast = "Попълних потребителя и паролата" })
+        }
+        AndroidView(
+            factory = { c ->
+                WebView(c).apply {
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.loadWithOverviewMode = true
+                    settings.useWideViewPort = true
+                    settings.builtInZoomControls = true
+                    settings.displayZoomControls = false
+                    android.webkit.CookieManager.getInstance().setAcceptCookie(true)
+                    webViewClient = object : WebViewClient() {
+                        override fun onPageFinished(view: WebView, url: String) {
+                            loading = false
+                            title = view.title ?: url
+                            view.evaluateJavascript(Labs.fillScript(user, pass), null)
+                            // Single-page sites draw the form a moment later.
+                            view.postDelayed({ view.evaluateJavascript(Labs.fillScript(user, pass), null) }, 1200)
+                        }
+                        override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) { loading = true }
+                    }
+                    setDownloadListener { url, ua, _, mime, _ ->
+                        scope.launch {
+                            Ui.busy = "Свалям резултата…"
+                            val bytes = Labs.download(url, ua)
+                            if (bytes == null) { Ui.busy = null; Ui.toast = "Не успях да сваля файла"; return@launch }
+                            Ui.busy = "Чета PDF-а…"
+                            val text = if (Labs.isPdf(bytes) || mime.contains("pdf")) Reader.pdfText(ctx) { Labs.stream(bytes) } else String(bytes)
+                            Ui.busy = null
+                            Ui.openText(text, "Сайт", slipId, lab)
+                        }
+                    }
+                    loadUrl(Labs.portal(lab))
+                    web = this
+                }
+            },
+            modifier = Modifier.weight(1f).fillMaxWidth()
+        )
+        Column(Modifier.fillMaxWidth().background(C.card).navigationBarsPadding().padding(16.dp)) {
+            T("Влез и отвори резултатите. Ако има PDF — натисни го, иначе „Вземи от страницата“.", 13.sp, 500, C.muted, Modifier.padding(bottom = 10.dp), line = 18.sp)
+            BigButton("Вземи от страницата", Ico.CHECK, onClick = { take() })
+        }
+    }
+}
+
+private class Row4(val markerId: String, value: String, val unit: String, val lo: Double?, val hi: Double?, val raw: String) {
+    var value by mutableStateOf(value)
+}
+
+/** What was read, before it is saved: the user can fix a value or drop a wrong line. */
+@Composable
+fun ReviewScreen(d: Draft) {
+    val rows = remember(d) { mutableStateListOf<Row4>().apply { d.readings.forEach { add(Row4(it.markerId, fmt(it.value), it.unit, it.lo, it.hi, it.raw)) } } }
+    var date by remember(d) { mutableStateOf(dateBg(d.date ?: LocalDate.now().toString())) }
+    var lab by remember(d) { mutableStateOf(d.lab) }
+    var pid by remember(d) { mutableStateOf(Store.current.value) }
+
+    Column(Modifier.fillMaxSize().imePadding()) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            ScreenTop("Провери", "Намерих ${rows.size} показателя · ${d.source}", Ico.CHECK)
+            Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Field("Дата", date, { date = it }, keyboard = KeyboardType.Number)
+                Column {
+                    T("Лаборатория", 13.sp, 700, C.muted, Modifier.padding(bottom = 6.dp))
+                    LabChips(lab) { lab = it }
+                }
+                if (Store.profiles.size > 1) Column {
+                    T("Чие е изследването", 13.sp, 700, C.muted, Modifier.padding(bottom = 6.dp))
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Store.profiles.forEach { p -> Pill(p.name, p.id == pid, { pid = p.id }) }
+                    }
+                }
+                rows.forEachIndexed { i, r -> ReviewRow(r, Modifier.appear(i)) { rows.remove(r) } }
+                Spacer(Modifier.height(8.dp))
+            }
+        }
+        val parsedDate = parseDate(date)
+        BigButton("Запази ${rows.size} показателя", Ico.CHECK, onClick = {
+            val readings = rows.mapNotNull { r ->
+                val v = r.value.replace(',', '.').toDoubleOrNull() ?: return@mapNotNull null
+                bg.anastasov.izsledvaniya.data.Reading(r.markerId, v, r.unit, r.lo, r.hi, r.raw)
+            }
+            val t = LabTest(Store.id(), pid, parsedDate ?: LocalDate.now().toString(), lab ?: "Друга", d.source, readings, System.currentTimeMillis())
+            Store.addTest(t)
+            d.slipId?.let { sid -> Store.slips.firstOrNull { it.id == sid }?.let { Store.addSlip(it.copy(testId = t.id, profileId = pid)) } }
+            Store.current.value = pid
+            Ui.home()
+            Ui.go(Screen.Test(t.id))
+            Ui.toast = "Запазих ${readings.size} показателя"
+        }, modifier = Modifier.navigationBarsPadding().padding(20.dp), enabled = rows.isNotEmpty() && parsedDate != null)
+    }
+}
+
+fun parseDate(s: String): String? {
+    val m = Regex("(\\d{1,2})[./-](\\d{1,2})[./-](\\d{4})").find(s.trim()) ?: return null
+    val (d, mo, y) = m.destructured
+    return runCatching { LocalDate.of(y.toInt(), mo.toInt(), d.toInt()).toString() }.getOrNull()
+}
+
+@Composable
+private fun ReviewRow(r: Row4, modifier: Modifier, onDelete: () -> Unit) {
+    val m = Markers.byId[r.markerId]
+    val v = r.value.replace(',', '.').toDoubleOrNull()
+    val st = v?.let { bg.anastasov.izsledvaniya.data.Reading(r.markerId, it, r.unit, r.lo, r.hi, "").status() } ?: Status.UNKNOWN
+    val bad = st == Status.LOW || st == Status.HIGH
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        modifier.fillMaxWidth().soft(shape).clip(shape).background(C.card).padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Column(Modifier.weight(1f)) {
+            T(m?.name ?: r.markerId, 15.sp, 700, C.ink, maxLines = 1)
+            val range = when {
+                r.lo != null && r.hi != null -> "норма ${fmt(r.lo)}–${fmt(r.hi)}"
+                r.hi != null -> "норма до ${fmt(r.hi)}"
+                r.lo != null -> "норма над ${fmt(r.lo)}"
+                else -> "без норма"
+            }
+            T("$range ${r.unit}", 12.sp, 500, C.muted, maxLines = 1)
+        }
+        Box(Modifier.width(84.dp).height(44.dp).clip(RoundedCornerShape(12.dp)).background(if (bad) C.redSoft else C.blueSoft).padding(horizontal = 10.dp), contentAlignment = Alignment.CenterEnd) {
+            BasicTextField(
+                r.value, { r.value = it }, singleLine = true,
+                textStyle = TextStyle(fontFamily = Golos, fontWeight = FontWeight(900), fontSize = 18.sp, color = if (bad) C.redText else C.blueText, textAlign = androidx.compose.ui.text.style.TextAlign.End),
+                cursorBrush = SolidColor(C.sky), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+            )
+        }
+        Box(Modifier.size(40.dp).clip(CircleShape).tap(onClick = onDelete), contentAlignment = Alignment.Center) { Icon(Ico.CLOSE, C.muted, 18.dp) }
+    }
+}
+

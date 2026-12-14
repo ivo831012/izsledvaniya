@@ -1,0 +1,151 @@
+package bg.anastasov.izsledvaniya.ui
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import bg.anastasov.izsledvaniya.R
+
+/** Colours of design variant Г ("Бланка" + body-system cards). */
+object C {
+    val sky = Color(0xFF2C99D6)
+    val ink = Color(0xFF0B2236)
+    val paper = Color(0xFFF8FAFC)
+    val card = Color(0xFFFFFFFF)
+    val muted = Color(0xFF52657A)
+    val line = Color(0xFFE3EDF5)
+    val zone = Color(0xFFBFE0F2)
+    val red = Color(0xFFEB2F33)
+    val redText = Color(0xFFC81E24)
+    val redSoft = Color(0xFFFDE5E6)
+    val redBar = Color(0xFFF7B9BB)
+    val blueText = Color(0xFF1A6FA0)
+    val blueSoft = Color(0xFFE3F1FA)
+    val inkSoft = Color(0xFFC9D6E2)
+}
+
+@OptIn(ExperimentalTextApi::class)
+private fun golos(w: Int) = Font(R.font.golos, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
+
+val Golos = FontFamily(golos(500), golos(700), golos(900))
+
+@Composable
+fun T(
+    text: String, size: TextUnit = 15.sp, weight: Int = 500, color: Color = C.ink, modifier: Modifier = Modifier,
+    line: TextUnit = TextUnit.Unspecified, align: TextAlign? = null, maxLines: Int = Int.MAX_VALUE, spacing: TextUnit = TextUnit.Unspecified
+) = Text(
+    text, modifier,
+    style = TextStyle(fontFamily = Golos, fontWeight = FontWeight(weight), fontSize = size, color = color, lineHeight = line, letterSpacing = spacing),
+    textAlign = align, maxLines = maxLines, overflow = TextOverflow.Ellipsis
+)
+
+/** Clickable with a springy press. */
+@Composable
+fun Modifier.tap(enabled: Boolean = true, scaleTo: Float = 0.96f, onClick: () -> Unit): Modifier {
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    val s by animateFloatAsState(if (pressed) scaleTo else 1f, spring(dampingRatio = 0.5f, stiffness = 700f), label = "press")
+    return this.graphicsLayer { scaleX = s; scaleY = s }
+        .clickable(src, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
+}
+
+/** The soft floating shadow of the white cards in the design. */
+fun Modifier.soft(shape: Shape): Modifier = this.shadow(10.dp, shape, ambientColor = C.ink.copy(alpha = 0.10f), spotColor = C.ink.copy(alpha = 0.10f))
+
+/** Line icons, drawn from the same path data as the design (24×24 grid, 2px stroke). */
+object Ico {
+    const val HEART = "M12 20s-8-4.5-8-10.5A4.5 4.5 0 0112 7a4.5 4.5 0 018 2.5C20 15.5 12 20 12 20z"
+    const val DROP = "M12 3s6 7 6 11a6 6 0 01-12 0c0-4 6-11 6-11z"
+    const val SUN = "M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1M12 8a4 4 0 100 8 4 4 0 000-8z"
+    const val LIVER = "M4 9c0-3 3-5 8-5s8 2 8 6-4 9-9 9c-4 0-7-4-7-10z"
+    const val KIDNEY = "M9 4c-3 0-5 3-5 7s2 9 5 9 3-4 3-8 0-8-3-8zM15 4c3 0 5 3 5 7s-2 9-5 9"
+    const val THYROID = "M5 8c0 5 3 9 7 9s7-4 7-9M9 8c0 3 1 5 3 5s3-2 3-5M12 13v6"
+    const val GEM = "M7 4h10l3 6-8 10L4 10z"
+    const val CUBE = "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"
+    const val FLAME = "M12 21c-4 0-7-3-7-7 0-4 4-6 4-10 3 2 4 4 4 6 1-1 2-2 2-4 2 2 4 5 4 8 0 4-3 7-7 7z"
+    const val CHART = "M4 20V10M10 20V4M16 20v-7M22 20H2"
+    const val PEOPLE = "M9 4.5a3.5 3.5 0 110 7 3.5 3.5 0 010-7zM2.5 20c0-3.5 2.9-6 6.5-6s6.5 2.5 6.5 6M16 5a3 3 0 010 6M18 14c2 .6 3.5 2.8 3.5 6"
+    const val PLUS = "M12 5v14M5 12h14"
+    const val BACK = "M15 5l-7 7 7 7"
+    const val CLOSE = "M6 6l12 12M18 6L6 18"
+    const val CAMERA = "M4 8h3l2-3h6l2 3h3v11H4zM12 9.5a3.5 3.5 0 110 7 3.5 3.5 0 010-7z"
+    const val SLIP = "M3 6h18v12H3zM7 10h6M7 14h4"
+    const val FILE = "M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8zM14 3v5h5M9 14h6M9 17h4"
+    const val GLOBE = "M12 3a9 9 0 110 18 9 9 0 010-18zM3 12h18M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9s1-6.5 3.5-9z"
+    const val GEAR = "M12 9a3 3 0 110 6 3 3 0 010-6zM19 12l2-1.5-2-3.5-2.4.6a7 7 0 00-1.7-1L14.5 4h-5l-.4 2.6a7 7 0 00-1.7 1L5 7l-2 3.5L5 12l-2 1.5L5 17l2.4-.6a7 7 0 001.7 1l.4 2.6h5l.4-2.6a7 7 0 001.7-1L19 17l2-3.5z"
+    const val TRASH = "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"
+    const val EDIT = "M4 20h4L19 9l-4-4L4 16zM14 6l4 4"
+    const val CHECK = "M5 12.5l4.5 4.5L19 7.5"
+    const val DOWN = "M12 4v12M7 11l5 5 5-5M5 20h14"
+    const val KEY = "M8 11a4 4 0 110 8 4 4 0 010-8zM11 13l9-9M17 7l3 3M15 9l2 2"
+    const val REFRESH = "M20 11a8 8 0 10-2.3 5.7M20 5v6h-6"
+
+    fun forSys(icon: String) = when (icon) {
+        "heart" -> HEART; "drop" -> DROP; "sun" -> SUN; "liver" -> LIVER; "kidney" -> KIDNEY
+        "thyroid" -> THYROID; "gem" -> GEM; "cube" -> CUBE; else -> FLAME
+    }
+}
+
+private val pathCache = HashMap<String, androidx.compose.ui.graphics.Path>()
+
+@Composable
+fun Icon(d: String, color: Color, size: Dp = 22.dp, stroke: Float = 2f, modifier: Modifier = Modifier) {
+    val path = remember(d) { pathCache.getOrPut(d) { PathParser().parsePathString(d).toPath() } }
+    Canvas(modifier.size(size)) {
+        val k = this.size.minDimension / 24f
+        scale(k, k, pivot = androidx.compose.ui.geometry.Offset.Zero) {
+            drawPath(path, color, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+    }
+}
+
+fun fmt(v: Double): String {
+    val r = Math.round(v * 100) / 100.0
+    return if (r == Math.floor(r) && r < 1e9) r.toLong().toString() else r.toString().replace('.', ',').trimEnd('0').trimEnd(',')
+}
+
+fun dateBg(iso: String): String {
+    val p = iso.split("-"); if (p.size != 3) return iso
+    return "${p[2]}.${p[1]}.${p[0]}"
+}
+
+fun dateShort(iso: String): String {
+    val p = iso.split("-"); if (p.size != 3) return iso
+    return "${p[2]}.${p[1]}"
+}
+
+private val months = listOf("Яну", "Фев", "Март", "Апр", "Май", "Юни", "Юли", "Авг", "Септ", "Окт", "Ноем", "Дек")
+fun monthBg(iso: String): String {
+    val p = iso.split("-"); val m = p.getOrNull(1)?.toIntOrNull() ?: return iso
+    return months.getOrElse(m - 1) { iso }
+}

@@ -1,0 +1,8 @@
+build/
+.gradle/
+local.properties
+*.iml
+.idea/
+.kotlin/
+app/src/main/res/font/
+app/src/main/assets/tessdata/

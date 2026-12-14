@@ -1,0 +1,154 @@
+package bg.anastasov.izsledvaniya.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import bg.anastasov.izsledvaniya.BuildConfig
+import bg.anastasov.izsledvaniya.data.Status
+import bg.anastasov.izsledvaniya.data.Store
+import bg.anastasov.izsledvaniya.data.status
+
+/** Family: each person has their own tests; tap one to switch the whole app to them. */
+@Composable
+fun FamilyScreen() {
+    var adding by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("") }
+    var editing by remember { mutableStateOf<String?>(null) }
+    Column(Modifier.fillMaxSize().imePadding()) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            Column(Modifier.statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 22.dp)) {
+                T("Семейство", 40.sp, 900, C.ink, line = 44.sp, spacing = (-1).sp)
+                T("Всеки със своите изследвания", 15.sp, 500, C.muted, Modifier.padding(top = 2.dp, bottom = 16.dp))
+            }
+            Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Store.profiles.forEachIndexed { i, p ->
+                    val on = p.id == Store.current.value
+                    val tests = Store.testsOf(p.id)
+                    val bad = Store.latest(p.id).values.count { it.first.status() == Status.LOW || it.first.status() == Status.HIGH }
+                    val shape = RoundedCornerShape(22.dp)
+                    Column(
+                        Modifier.fillMaxWidth().appear(i).soft(shape).clip(shape).background(C.card)
+                            .border(2.dp, if (on) C.sky else Color.White, shape)
+                            .tap(scaleTo = 0.98f) { Store.current.value = p.id; Store.save(); Ui.tab(Screen.Home) }.padding(16.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Box(Modifier.size(48.dp).clip(CircleShape).background(if (on) C.sky else C.blueSoft), contentAlignment = Alignment.Center) {
+                                T(p.name.take(1).uppercase(), 20.sp, 900, C.ink)
+                            }
+                            Column(Modifier.weight(1f)) {
+                                T(p.name, 18.sp, 900, C.ink)
+                                T(
+                                    if (tests.isEmpty()) "Още няма изследвания" else "${tests.size} изследвания · " + (if (bad == 0) "всичко в норма" else "$bad за внимание"),
+                                    13.sp, 500, if (bad > 0) C.redText else C.muted
+                                )
+                            }
+                            Box(Modifier.size(40.dp).clip(CircleShape).tap { editing = if (editing == p.id) null else p.id; name = p.name }, contentAlignment = Alignment.Center) {
+                                Icon(Ico.EDIT, C.muted, 20.dp)
+                            }
+                        }
+                        if (editing == p.id) {
+                            Spacer(Modifier.height(12.dp))
+                            Field("Име", name, { name = it })
+                            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Pill("Запази", true, { if (name.isNotBlank()) Store.renameProfile(p.id, name); editing = null })
+                                if (p.id != "me") Box(
+                                    Modifier.height(40.dp).clip(CircleShape).border(2.dp, C.red, CircleShape).tap { Store.deleteProfile(p.id); editing = null }.padding(horizontal = 16.dp),
+                                    contentAlignment = Alignment.Center
+                                ) { T("Изтрий с изследванията", 14.sp, 700, C.redText) }
+                            }
+                        }
+                    }
+                }
+                if (adding) {
+                    Field("Име (например Мама)", name, { name = it })
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Pill("Добави", true, { if (name.isNotBlank()) { Store.addProfile(name); name = ""; adding = false } })
+                        Pill("Отказ", false, { adding = false; name = "" })
+                    }
+                } else {
+                    val shape = RoundedCornerShape(22.dp)
+                    Row(
+                        Modifier.fillMaxWidth().height(64.dp).clip(shape).border(2.dp, C.line, shape).tap { adding = true; name = ""; editing = null },
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(Ico.PLUS, C.blueText, 20.dp, 2.4f)
+                        T("  Добави човек", 15.sp, 700, C.blueText)
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
+            }
+        }
+        BottomBar(active = "family")
+    }
+}
+
+@Composable
+fun SettingsScreen() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+        ScreenTop("Настройки", "Версия ${BuildConfig.VERSION_NAME}", Ico.GEAR)
+        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            T("Обновяване", 18.sp, 900, C.ink, Modifier.padding(top = 4.dp))
+            if (Ui.update != null) UpdateCard()
+            else BigButton(if (Ui.updChecking) "Проверявам…" else "Провери за нова версия", Ico.REFRESH, onClick = { Ui.checkUpdate(ctx, scope, silent = false) }, bg = C.ink, fg = C.paper)
+
+            T("Картончета", 18.sp, 900, C.ink, Modifier.padding(top = 12.dp))
+            val slips = Store.slips.filter { it.profileId == Store.current.value }.sortedByDescending { it.added }
+            if (slips.isEmpty()) T("Тук ще са картончетата, от които си взимал резултати — за да ги отвориш пак.", 14.sp, 500, C.muted, line = 20.sp)
+            slips.forEach { s ->
+                val shape = RoundedCornerShape(18.dp)
+                Row(
+                    Modifier.fillMaxWidth().soft(shape).clip(shape).background(C.card).padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        T(s.lab, 16.sp, 700, C.ink)
+                        T(s.user.ifEmpty { "без потребител" }, 13.sp, 500, C.muted, maxLines = 1)
+                    }
+                    Box(Modifier.height(40.dp).clip(CircleShape).background(C.ink).tap { Ui.go(Screen.Browser(s.lab, s.user, s.pass, s.id)) }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+                        T("Отвори", 14.sp, 700, C.paper)
+                    }
+                    Box(Modifier.size(40.dp).clip(CircleShape).tap { Store.deleteSlip(s.id) }, contentAlignment = Alignment.Center) { Icon(Ico.TRASH, C.muted, 18.dp) }
+                }
+            }
+
+            T("Поверителност", 18.sp, 900, C.ink, Modifier.padding(top = 12.dp))
+            T("Резултатите, паролите и снимките остават само на този телефон. Текстът се разпознава на самия телефон. Няма проследяване.", 14.sp, 500, C.muted, line = 20.sp)
+            T("Приложението обяснява показателите, но не поставя диагнози. За решения питай лекаря си.", 14.sp, 500, C.muted, line = 20.sp)
+
+            Spacer(Modifier.height(16.dp))
+            T("Разработено от Ивайло Анастасов", 13.sp, 700, C.muted)
+            T("Изследвания ${BuildConfig.VERSION_NAME}", 13.sp, 500, C.muted, Modifier.padding(bottom = 24.dp))
+        }
+    }
+}

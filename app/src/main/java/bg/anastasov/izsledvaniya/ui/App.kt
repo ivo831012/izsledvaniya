@@ -1,0 +1,189 @@
+package bg.anastasov.izsledvaniya.ui
+
+import android.content.Context
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import bg.anastasov.izsledvaniya.data.Parser
+import bg.anastasov.izsledvaniya.data.Reader
+import bg.anastasov.izsledvaniya.data.Reading
+import bg.anastasov.izsledvaniya.data.SlipLogin
+import bg.anastasov.izsledvaniya.data.Store
+import bg.anastasov.izsledvaniya.data.Sys
+import bg.anastasov.izsledvaniya.data.UpdateInfo
+import bg.anastasov.izsledvaniya.data.Updater
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+sealed class Screen {
+    object Home : Screen()
+    object Results : Screen()
+    object Family : Screen()
+    object Settings : Screen()
+    data class System(val sys: Sys) : Screen()
+    data class Test(val id: String) : Screen()
+    data class Slip(val login: SlipLogin, val slipId: String? = null) : Screen()
+    data class Browser(val lab: String, val user: String, val pass: String, val slipId: String?) : Screen()
+    data class Review(val draft: Draft) : Screen()
+}
+
+/** What was read from a sheet, waiting for the user to check it. */
+data class Draft(val readings: List<Reading>, val date: String?, val lab: String?, val source: String, val slipId: String? = null)
+
+object Ui {
+    val stack = mutableStateListOf<Screen>(Screen.Home)
+    var sheet by mutableStateOf(false)
+    var busy by mutableStateOf<String?>(null)
+    var toast by mutableStateOf<String?>(null)
+    var update by mutableStateOf<UpdateInfo?>(null)
+    var updProgress by mutableStateOf<Float?>(null)
+    var updChecking by mutableStateOf(false)
+    var pendingUri by mutableStateOf<Pair<Uri, String>?>(null)
+
+    val top: Screen get() = stack.last()
+    fun go(s: Screen) { stack += s }
+    fun back() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
+    fun home() { while (stack.size > 1) stack.removeAt(stack.lastIndex); if (stack.first() != Screen.Home) { stack.clear(); stack += Screen.Home } }
+    fun tab(s: Screen) { stack.clear(); stack += s }
+
+    /** Reads a photo or PDF and opens the review screen with what was found. */
+    fun readFile(ctx: Context, scope: CoroutineScope, uri: Uri, mime: String, slip: Boolean = false) {
+        scope.launch {
+            val isPdf = mime.contains("pdf")
+            busy = if (isPdf) "Чета PDF-а…" else if (slip) "Чета картончето…" else "Разпознавам текста…"
+            val text = if (isPdf) Reader.pdfText(ctx) { ctx.contentResolver.openInputStream(uri) } else Reader.ocr(ctx, uri)
+            busy = null
+            if (slip) {
+                go(Screen.Slip(bg.anastasov.izsledvaniya.data.SlipReader.read(text)))
+                return@launch
+            }
+            openText(text, if (isPdf) "PDF" else "Снимка")
+        }
+    }
+
+    fun openText(text: String, source: String, slipId: String? = null, labHint: String? = null) {
+        val p = Parser.parse(text)
+        if (p.readings.isEmpty()) {
+            toast = if (text.isBlank()) "Не успях да прочета нищо — опитай пак с по-ясна снимка" else "Не намерих показатели в този текст"
+            return
+        }
+        go(Screen.Review(Draft(p.readings, p.date, p.lab ?: labHint, source, slipId)))
+    }
+
+    fun checkUpdate(ctx: Context, scope: CoroutineScope, silent: Boolean) {
+        if (updChecking) return
+        scope.launch {
+            updChecking = true
+            update = Updater.check(ctx)
+            updChecking = false
+            if (!silent && update == null) toast = "Имаш последната версия"
+        }
+    }
+
+    fun installUpdate(ctx: Context, scope: CoroutineScope) {
+        val u = update ?: return
+        if (updProgress != null) return
+        if (!Updater.canInstall(ctx)) {
+            toast = "Разреши на Изследвания да инсталира обновления и натисни пак"
+            Updater.openInstallPermission(ctx); return
+        }
+        scope.launch {
+            updProgress = 0f
+            val f = Updater.download(ctx, u) { updProgress = it }
+            updProgress = null
+            if (f != null) Updater.install(ctx, f) else toast = "Свалянето не успя — провери интернета"
+        }
+    }
+}
+
+private fun Screen.depth(): Int = when (this) {
+    Screen.Home, Screen.Results, Screen.Family -> 0
+    Screen.Settings, is Screen.System, is Screen.Test, is Screen.Slip -> 1
+    is Screen.Browser -> 2
+    is Screen.Review -> 3
+}
+
+@Composable
+fun App() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) { delay(1500); Ui.checkUpdate(ctx, scope, silent = true) }
+    LaunchedEffect(Ui.pendingUri) {
+        Ui.pendingUri?.let { (u, m) -> Ui.pendingUri = null; Ui.readFile(ctx, scope, u, m) }
+    }
+
+    BackHandler(enabled = Ui.sheet || Ui.stack.size > 1) {
+        if (Ui.sheet) Ui.sheet = false else Ui.back()
+    }
+
+    Box(Modifier.fillMaxSize().background(C.paper)) {
+        AnimatedContent(
+            targetState = Ui.top,
+            transitionSpec = {
+                val fwd = targetState.depth() >= initialState.depth()
+                if (targetState.depth() == initialState.depth() && targetState.depth() == 0) fadeIn(tween(220)) togetherWith fadeOut(tween(160))
+                else (slideInHorizontally(tween(300)) { if (fwd) it / 3 else -it / 3 } + fadeIn(tween(300))) togetherWith
+                    (slideOutHorizontally(tween(300)) { if (fwd) -it / 4 else it / 4 } + fadeOut(tween(200)))
+            },
+            label = "screens"
+        ) { s ->
+            when (s) {
+                Screen.Home -> HomeScreen()
+                Screen.Results -> ResultsScreen()
+                Screen.Family -> FamilyScreen()
+                Screen.Settings -> SettingsScreen()
+                is Screen.System -> SystemScreen(s.sys)
+                is Screen.Test -> TestScreen(s.id)
+                is Screen.Slip -> SlipScreen(s.login, s.slipId)
+                is Screen.Browser -> BrowserScreen(s.lab, s.user, s.pass, s.slipId)
+                is Screen.Review -> ReviewScreen(s.draft)
+            }
+        }
+
+        AddSheet(visible = Ui.sheet, onClose = { Ui.sheet = false })
+
+        Ui.busy?.let { BusyOverlay(it) }
+
+        AnimatedVisibility(
+            visible = Ui.toast != null,
+            enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 96.dp, start = 20.dp, end = 20.dp)
+        ) {
+            Box(Modifier.clip(RoundedCornerShape(16.dp)).background(C.ink).padding(horizontal = 18.dp, vertical = 14.dp)) {
+                T(Ui.toast ?: "", 14.sp, 700, C.paper)
+            }
+        }
+        LaunchedEffect(Ui.toast) { if (Ui.toast != null) { delay(2600); Ui.toast = null } }
+    }
+}
+

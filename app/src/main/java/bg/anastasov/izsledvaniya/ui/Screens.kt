@@ -1,0 +1,195 @@
+package bg.anastasov.izsledvaniya.ui
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import bg.anastasov.izsledvaniya.data.LabTest
+import bg.anastasov.izsledvaniya.data.Markers
+import bg.anastasov.izsledvaniya.data.Reading
+import bg.anastasov.izsledvaniya.data.Status
+import bg.anastasov.izsledvaniya.data.Store
+import bg.anastasov.izsledvaniya.data.Sys
+import bg.anastasov.izsledvaniya.data.status
+
+/** One system up close: every marker on its range, the history of one, and what it means. */
+@Composable
+fun SystemScreen(sys: Sys) {
+    val pid = Store.current.value
+    val sum = summaries(pid).firstOrNull { it.sys == sys }
+    val readings = sum?.readings.orEmpty().sortedBy { (r, _) -> if (r.status() == Status.LOW || r.status() == Status.HIGH) 0 else 1 }
+    var focus by remember(sys) { mutableStateOf(readings.firstOrNull()?.first?.markerId) }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+        ScreenTop(
+            sys.title,
+            if (sum == null) "Няма данни" else if (sum.isBad) "${sum.bad.size} от ${readings.size} за внимание" else "Всичко е в норма",
+            Ico.forSys(sys.icon), sum?.isBad == true
+        )
+        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            readings.forEachIndexed { i, (r, _) -> RangeCard(r, Modifier.appear(i)) { focus = r.markerId } }
+            focus?.let { id ->
+                val m = Markers.byId[id]
+                val hist = Store.history(pid, id)
+                if (m != null && hist.isNotEmpty()) {
+                    HistoryCard(m.name, hist)
+                    MeaningCard(m.name, hist.last().first, hist)
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+fun HistoryCard(name: String, hist: List<Pair<Reading, LabTest>>) {
+    val shape = RoundedCornerShape(18.dp)
+    val shown = hist.takeLast(5)
+    val max = shown.maxOf { it.first.value }.coerceAtLeast(1e-6)
+    Column(Modifier.fillMaxWidth().soft(shape).clip(shape).background(C.card).padding(horizontal = 16.dp, vertical = 14.dp)) {
+        T("$name във времето", 15.sp, 700, C.ink, Modifier.padding(bottom = 10.dp))
+        Row(Modifier.fillMaxWidth().height(110.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            shown.forEachIndexed { i, (r, t) ->
+                val st = r.status()
+                val bad = st == Status.LOW || st == Status.HIGH
+                val last = i == shown.lastIndex
+                val bar = when { bad && last -> C.red; bad -> C.redBar; else -> C.zone }
+                val grow = remember(r) { Animatable(0f) }
+                LaunchedEffect(r) { grow.animateTo(1f, tween(500, delayMillis = 80 * i, easing = FastOutSlowInEasing)) }
+                Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
+                    T(fmt(r.value), 14.sp, 900, if (bad) C.redText else C.blueText)
+                    Box(Modifier.padding(vertical = 4.dp).fillMaxWidth().height((56f * (r.value / max).toFloat() * grow.value).coerceAtLeast(6f).dp).clip(RoundedCornerShape(10.dp)).background(bar))
+                    T("${monthBg(t.date)} · ${t.lab}", 11.sp, 500, C.muted, maxLines = 1, align = TextAlign.Center)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun MeaningCard(name: String, r: Reading, hist: List<Pair<Reading, LabTest>>) {
+    val m = Markers.byId[r.markerId] ?: return
+    val st = r.status()
+    val trend = if (hist.size >= 3) {
+        val v = hist.takeLast(3).map { it.first.value }
+        when {
+            v[0] > v[1] && v[1] > v[2] -> "$name пада за трети път подред. "
+            v[0] < v[1] && v[1] < v[2] -> "$name расте за трети път подред. "
+            else -> ""
+        }
+    } else ""
+    val body = buildString {
+        append(m.about).append(' ')
+        append(trend)
+        when (st) {
+            Status.LOW -> if (m.low.isNotEmpty()) append(m.low).append(' ')
+            Status.HIGH -> if (m.high.isNotEmpty()) append(m.high).append(' ')
+            else -> {}
+        }
+        if (st == Status.LOW || st == Status.HIGH) append("Покажи графиката на личния лекар.")
+    }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.ink).padding(horizontal = 16.dp, vertical = 14.dp)) {
+        T("Какво значи това", 15.sp, 700, C.paper)
+        T(body.trim(), 14.sp, 500, C.inkSoft, Modifier.padding(top = 4.dp), line = 20.sp)
+    }
+}
+
+/** Every test, newest first. */
+@Composable
+fun ResultsScreen() {
+    val pid = Store.current.value
+    val tests = Store.testsOf(pid)
+    Column(Modifier.fillMaxSize()) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            Column(Modifier.statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 22.dp)) {
+                T("Резултати", 40.sp, 900, C.ink, line = 44.sp, spacing = (-1).sp)
+                T(if (tests.isEmpty()) "Още няма изследвания" else "${tests.size} изследвания · ${Store.profiles.firstOrNull { it.id == pid }?.name}", 15.sp, 500, C.muted, Modifier.padding(top = 2.dp, bottom = 16.dp))
+            }
+            Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                tests.forEachIndexed { i, t ->
+                    val bad = t.readings.count { it.status() == Status.LOW || it.status() == Status.HIGH }
+                    val shape = RoundedCornerShape(18.dp)
+                    Row(
+                        Modifier.fillMaxWidth().appear(i).soft(shape).clip(shape).background(C.card).tap(scaleTo = 0.98f) { Ui.go(Screen.Test(t.id)) }.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            T(dateBg(t.date), 22.sp, 900, C.ink)
+                            T("${t.lab} · ${t.readings.size} показателя", 13.sp, 500, C.muted)
+                        }
+                        Box(Modifier.clip(CircleShape).background(if (bad > 0) C.redSoft else C.blueSoft).padding(horizontal = 12.dp, vertical = 6.dp)) {
+                            T(if (bad > 0) "$bad за внимание" else "В норма", 13.sp, 700, if (bad > 0) C.redText else C.blueText)
+                        }
+                    }
+                }
+                if (tests.isEmpty()) AddOption(Ico.PLUS, "Добави първото", "Картонче, снимка или PDF", 0) { Ui.sheet = true }
+                Spacer(Modifier.height(20.dp))
+            }
+        }
+        BottomBar(active = "results")
+    }
+}
+
+/** One test with every value on its range. */
+@Composable
+fun TestScreen(id: String) {
+    val t = Store.tests.firstOrNull { it.id == id }
+    if (t == null) { LaunchedEffect(Unit) { Ui.back() }; return }
+    var confirm by remember { mutableStateOf(false) }
+    val groups = t.readings.groupBy { Markers.byId[it.markerId]?.sys }.toList().sortedBy { it.first?.ordinal ?: 99 }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+        ScreenTop(dateBg(t.date), "${t.lab} · ${t.readings.size} показателя · ${t.source}", action = {
+            RoundButton(Ico.TRASH, "Изтрий", { confirm = true }, fg = C.redText)
+        })
+        if (confirm) {
+            Row(
+                Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.redSoft).padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                T("Да изтрия ли изследването?", 15.sp, 700, C.redText, Modifier.weight(1f))
+                Pill("Не", false, { confirm = false })
+                Box(Modifier.height(40.dp).clip(CircleShape).background(C.red).tap { Store.deleteTest(t.id); Ui.back(); Ui.toast = "Изтрито" }.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+                    T("Изтрий", 14.sp, 700, androidx.compose.ui.graphics.Color.White)
+                }
+            }
+        }
+        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            var i = 0
+            groups.forEach { (sys, rs) ->
+                T(sys?.title ?: "Други", 18.sp, 900, C.ink, Modifier.padding(top = 6.dp))
+                rs.forEach { r -> RangeCard(r, Modifier.appear(i++)) { sys?.let { Ui.go(Screen.System(it)) } } }
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+

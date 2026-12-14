@@ -1,0 +1,188 @@
+package bg.anastasov.izsledvaniya.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import bg.anastasov.izsledvaniya.data.LabTest
+import bg.anastasov.izsledvaniya.data.Markers
+import bg.anastasov.izsledvaniya.data.Reading
+import bg.anastasov.izsledvaniya.data.Status
+import bg.anastasov.izsledvaniya.data.Store
+import bg.anastasov.izsledvaniya.data.Sys
+import bg.anastasov.izsledvaniya.data.status
+
+/** A body system with its newest readings, for the home grid. */
+class SysSummary(val sys: Sys, val readings: List<Pair<Reading, LabTest>>) {
+    val bad = readings.filter { it.first.status().let { s -> s == Status.LOW || s == Status.HIGH } }
+    val known = readings.count { it.first.status() != Status.UNKNOWN }
+    val okCount = readings.count { it.first.status() == Status.OK }
+    val isBad get() = bad.isNotEmpty()
+    val note: String get() = when {
+        bad.size == 1 -> { val r = bad[0].first; (if (r.status() == Status.LOW) "Ниско: " else "Високо: ") + (Markers.byId[r.markerId]?.name ?: "") }
+        bad.size > 1 -> "${bad.size} за внимание"
+        known == 0 -> "${readings.size} без норма"
+        else -> "$okCount от $known в норма"
+    }
+    val score: String get() = if (isBad) "!" else "$okCount/$known"
+}
+
+fun summaries(profileId: String): List<SysSummary> {
+    val latest = Store.latest(profileId)
+    return Sys.entries.mapNotNull { s ->
+        val rs = latest.values.filter { Markers.byId[it.first.markerId]?.sys == s }
+        if (rs.isEmpty()) null else SysSummary(s, rs)
+    }.sortedBy { if (it.isBad) 0 else 1 }
+}
+
+private fun ago(ms: Long): String {
+    val min = ((System.currentTimeMillis() - ms) / 60000).coerceAtLeast(0)
+    return when {
+        min < 1 -> "току-що"
+        min < 60 -> "преди $min мин"
+        min < 60 * 24 -> "преди ${min / 60} ч"
+        else -> "преди ${min / 60 / 24} дни"
+    }
+}
+
+@Composable
+fun HomeScreen() {
+    val pid = Store.current.value
+    val tests = Store.testsOf(pid)
+    val last = tests.firstOrNull()
+    val newest = Store.tests.filter { it.profileId == pid }.maxByOrNull { it.added }
+    val sums = summaries(pid)
+    val person = Store.profiles.firstOrNull { it.id == pid }
+
+    Column(Modifier.fillMaxSize()) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            // Blue header with the last test.
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)).background(C.sky)
+                    .statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 22.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    T(if (last != null) "ПОСЛЕДНО ИЗСЛЕДВАНЕ" else "ИЗСЛЕДВАНИЯ", 13.sp, 700, C.ink, Modifier.weight(1f), spacing = 1.sp)
+                    if (last != null) Box(Modifier.clip(CircleShape).background(C.ink).padding(horizontal = 12.dp, vertical = 6.dp)) { T(last.lab, 13.sp, 700, C.paper) }
+                    Spacer(Modifier.size(8.dp))
+                    Box(Modifier.size(32.dp).clip(CircleShape).tap { Ui.go(Screen.Settings) }, contentAlignment = Alignment.Center) { Icon(Ico.GEAR, C.ink, 22.dp, 1.8f) }
+                }
+                T(if (last != null) dateShort(last.date) else "Здравей", 52.sp, 900, C.ink, Modifier.padding(top = 8.dp, bottom = 2.dp), line = 54.sp, spacing = (-1).sp)
+                val bad = sums.sumOf { it.bad.size }
+                val count = Store.latest(pid).size
+                T(
+                    if (last != null) "$count показателя · " + (if (bad == 0) "всичко е в норма" else "$bad за внимание") + (if (Store.profiles.size > 1) " · ${person?.name}" else "")
+                    else "Снимай картончето от лабораторията и започваме",
+                    15.sp, 500, C.ink
+                )
+            }
+
+            UpdateCard(Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp))
+
+            if (newest != null && System.currentTimeMillis() - newest.added < 3L * 24 * 3600 * 1000) {
+                val shape = RoundedCornerShape(18.dp)
+                Row(
+                    Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp).fillMaxWidth().soft(shape).clip(shape).background(C.card)
+                        .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp).appear(0),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(Modifier.size(10.dp).clip(CircleShape).background(C.red))
+                    Column(Modifier.weight(1f)) {
+                        T("Нови резултати", 15.sp, 700, C.ink)
+                        T("${newest.lab} · ${if (newest.source == "Сайт") "свалени" else "добавени"} ${ago(newest.added)}", 12.sp, 500, C.muted)
+                    }
+                    Box(Modifier.clip(CircleShape).background(C.ink).tap { Ui.go(Screen.Test(newest.id)) }.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                        T("Отвори", 14.sp, 700, C.paper)
+                    }
+                }
+            }
+
+            if (sums.isEmpty()) {
+                EmptyHome()
+            } else {
+                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 10.dp), verticalAlignment = Alignment.Bottom) {
+                    T("По системи", 22.sp, 900, C.ink, Modifier.weight(1f))
+                    val labs = tests.map { it.lab }.distinct().size
+                    T(if (labs == 1) "1 лаборатория" else "$labs лаборатории", 13.sp, 700, C.blueText)
+                }
+                Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    sums.chunked(2).forEachIndexed { row, pair ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            pair.forEachIndexed { i, s -> SysTile(s, Modifier.weight(1f).appear(row * 2 + i + 1)) }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
+            }
+        }
+        BottomBar(active = "home")
+    }
+}
+
+@Composable
+fun SysTile(s: SysSummary, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(22.dp)
+    val col = if (s.isBad) C.redText else C.blueText
+    Column(
+        modifier.height(118.dp).soft(shape).clip(shape).background(C.card)
+            .border(2.dp, if (s.isBad) C.red else Color.White, shape)
+            .tap(scaleTo = 0.97f) { Ui.go(Screen.System(s.sys)) }.padding(14.dp),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+            IconTile(Ico.forSys(s.sys.icon), s.isBad)
+            Spacer(Modifier.weight(1f))
+            T(s.score, 20.sp, 900, col)
+        }
+        Column {
+            T(s.sys.title, 16.sp, 700, C.ink, maxLines = 1)
+            T(s.note, 12.sp, 500, if (s.isBad) C.redText else C.muted, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun EmptyHome() {
+    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        T("Как да добавиш изследване", 22.sp, 900, C.ink, Modifier.padding(bottom = 4.dp))
+        AddOption(Ico.SLIP, "Снимай картончето", "Приложението само влиза в сайта на лабораторията и взима резултатите", 0) { Ui.sheet = true }
+        AddOption(Ico.CAMERA, "Снимай резултата", "Хартиеният лист с резултатите — разпознавам показателите", 1) { Ui.sheet = true }
+        AddOption(Ico.FILE, "PDF от имейла", "Или натисни „Сподели“ върху PDF-а и избери Изследвания", 2) { Ui.sheet = true }
+    }
+}
+
+@Composable
+fun AddOption(d: String, title: String, sub: String, index: Int, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        Modifier.fillMaxWidth().appear(index).soft(shape).clip(shape).background(C.card).tap(scaleTo = 0.98f, onClick = onClick).padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        IconTile(d, false, 44.dp)
+        Column(Modifier.weight(1f)) {
+            T(title, 16.sp, 700, C.ink)
+            T(sub, 13.sp, 500, C.muted, line = 18.sp)
+        }
+    }
+}
