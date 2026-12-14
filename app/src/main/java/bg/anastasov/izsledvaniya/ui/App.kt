@@ -189,8 +189,14 @@ fun App() {
         Ui.pendingUri?.let { (u, m) -> Ui.pendingUri = null; Ui.readFile(ctx, scope, u, m) }
     }
 
-    BackHandler(enabled = Ui.sheet || Ui.stack.size > 1) {
-        if (Ui.sheet) Ui.sheet = false else Ui.back()
+    // From Резултати or Семейство, back goes to the home screen instead of closing the app.
+    val onTab = Ui.stack.size == 1 && (Ui.top == Screen.Results || Ui.top == Screen.Family)
+    BackHandler(enabled = Ui.sheet || Ui.stack.size > 1 || onTab) {
+        when {
+            Ui.sheet -> Ui.sheet = false
+            Ui.stack.size > 1 -> Ui.back()
+            else -> Ui.tab(Screen.Home)
+        }
     }
 
     val add = rememberAddActions()
