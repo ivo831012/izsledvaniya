@@ -212,6 +212,14 @@ fun BrowserScreen(lab: String, user: String, pass: String, slipId: String?, star
     var title by remember { mutableStateOf(lab) }
     var progress by remember { mutableStateOf(0) }
     var noForm by remember { mutableStateOf(false) }
+    var diag by remember { mutableStateOf<String?>(null) }
+    fun diagnose() {
+        web?.evaluateJavascript(
+            "(function(){var i=document.querySelectorAll('input').length;var t=(document.body&&document.body.innerText||'').trim().length;" +
+            "var f=[].slice.call(document.querySelectorAll('iframe')).map(function(x){return (x.src||'').split('?')[0];}).join(' ');" +
+            "var h=document.body?document.body.innerHTML.length:0;return 'полета '+i+' · текст '+t+' · html '+h+(f?' · рамки '+f:'');})()"
+        ) { r -> diag = r.trim('"') + "\n" + (web?.url ?: "") + (if (errors.isEmpty()) "\nбез грешки" else "\n" + errors.joinToString("\n")) }
+    }
     val errors = remember { mutableStateListOf<String>() }
 
     fun openOutside() {
@@ -281,7 +289,7 @@ fun BrowserScreen(lab: String, user: String, pass: String, slipId: String?, star
                 WebView(c).apply {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
-                    settings.loadWithOverviewMode = true
+                    settings.loadWithOverviewMode = false
                     settings.useWideViewPort = true
                     settings.builtInZoomControls = true
                     settings.displayZoomControls = false
@@ -314,6 +322,7 @@ fun BrowserScreen(lab: String, user: String, pass: String, slipId: String?, star
                                 view.evaluateJavascript("(function(){var t=(document.body&&document.body.innerText||'').trim().length;return document.querySelectorAll('input').length+':'+t;})()") { r ->
                                     val parts = r.trim('"').split(':')
                                     noForm = (parts.getOrNull(0)?.toIntOrNull() ?: 0) == 0 && (parts.getOrNull(1)?.toIntOrNull() ?: 0) < 200
+                                    if (noForm) diagnose()
                                 }
                             }, 8000)
                         }
@@ -347,13 +356,17 @@ fun BrowserScreen(lab: String, user: String, pass: String, slipId: String?, star
                 Column(Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(16.dp)).background(C.redSoft).padding(12.dp)) {
                     T("Сайтът не се показва тук.", 14.sp, 700, C.redText)
                     T("Отвори го в Chrome, натисни „Изтегли PDF“ и после „Сподели“ → Изследвания. Резултатът влиза сам.", 13.sp, 500, C.ink, line = 18.sp)
-                    if (errors.isNotEmpty()) T(errors.last(), 11.sp, 500, C.muted, Modifier.padding(top = 6.dp), maxLines = 2)
+
                     Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Pill("Отвори в Chrome", true, { openOutside() })
                         Pill("Зареди пак", false, { noForm = false; web?.reload() })
                     }
                 }
-            } else T("Влез, отвори резултата и натисни „Вземи резултата“. Ако сайтът има „Изтегли PDF“, можеш да натиснеш и него.", 13.sp, 500, C.muted, Modifier.padding(bottom = 10.dp), line = 18.sp)
+            } else Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                T("Влез, отвори резултата и натисни „Вземи резултата“.", 13.sp, 500, C.muted, Modifier.weight(1f), line = 18.sp)
+                T("Празно е?", 13.sp, 700, C.blueText, Modifier.tap { noForm = true; diagnose() })
+            }
+            diag?.let { T(it, 11.sp, 500, C.muted, Modifier.padding(bottom = 8.dp), line = 15.sp) }
             BigButton("Вземи резултата", Ico.CHECK, onClick = { take() })
         }
     }
