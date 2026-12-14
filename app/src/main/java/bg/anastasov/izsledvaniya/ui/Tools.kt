@@ -232,6 +232,13 @@ fun ToolsGrid(pid: String, modifier: Modifier = Modifier) {
             ToolTile(Ico.PILL, "Лекарства", if (meds == 0) "Какво взимаш и от кога" else "$meds в момента", Modifier.weight(1f).appear(1)) { Ui.go(Screen.Meds) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            val next = bg.anastasov.izsledvaniya.data.Donor.next(pid)
+            ToolTile(Ico.DROP, "Кръводаряване",
+                when { next == null -> "Кога и как влияе"; !next.isAfter(LocalDate.now()) -> "Можеш да дариш"; else -> "След ${dateBg(next.toString())}" },
+                Modifier.weight(1f).appear(2)) { Ui.go(Screen.Donations) }
+            ToolTile(Ico.USER, "Профил и режим", bg.anastasov.izsledvaniya.data.Diet.label(Store.profile(pid).diet), Modifier.weight(1f).appear(3)) { Ui.go(Screen.Profile(pid)) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             ToolTile(Ico.CALC, "Калкулатори", "HOMA, eGFR, единици…", Modifier.weight(1f).appear(2)) { Ui.go(Screen.Calc) }
             ToolTile(Ico.LIST, "Пакети", "Какво да изследвам", Modifier.weight(1f).appear(3)) { Ui.go(Screen.Panels) }
         }
@@ -567,10 +574,22 @@ fun VitalsScreen() {
                 Pill("Тегло", kind == "weight", { kind = "weight"; a = "" })
                 Pill("Пулс", kind == "pulse", { kind = "pulse"; a = "" })
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Pill("Крачки", kind == "steps", { kind = "steps"; a = "" })
+                Pill("Калории", kind == "kcal", { kind = "kcal"; a = "" })
+                Pill("Сън", kind == "sleep", { kind = "sleep"; a = "" })
+            }
+            if (kind in listOf("steps", "kcal", "sleep")) bg.anastasov.izsledvaniya.data.Activity.avg(pid, kind)?.let { av ->
+                T("Средно за 30 дни: " + when (kind) { "steps" -> "${Math.round(av)} крачки"; "kcal" -> "${Math.round(av)} активни ккал"; else -> "${fmt(Math.round(av * 10) / 10.0)} часа сън" },
+                    15.sp, 700, C.blueText)
+            }
             list.lastOrNull()?.let { v ->
                 val (word, bad) = when (kind) {
                     "bp" -> bpWord(v.a, v.b ?: 0.0)
                     "pulse" -> when { v.a < 50 -> "нисък" to true; v.a > 100 -> "висок" to true; else -> "в норма" to false }
+                    "steps" -> when { v.a < 5000 -> "малко движение" to true; v.a < 7500 -> "добре е, още малко" to false; else -> "отлично" to false }
+                    "sleep" -> when { v.a < 6.5 -> "малко сън" to true; v.a > 9.5 -> "много сън" to false; else -> "добре" to false }
+                    "kcal" -> "активни калории" to false
                     else -> {
                         val h = num(Store.profile(pid).height)
                         if (h != null && h > 80) Calc.bmi(v.a, h).let { "ИТМ ${fmt(Math.round(it * 10) / 10.0)}" to (it < 18.5 || it >= 25) } else "" to false
@@ -579,8 +598,7 @@ fun VitalsScreen() {
                 val shape = RoundedCornerShape(22.dp)
                 Column(Modifier.fillMaxWidth().clip(shape).background(if (bad) C.red else C.sky).padding(18.dp)) {
                     T("ПОСЛЕДНО · ${dateBg(v.time.take(10))} ${v.time.drop(11).take(5)}", 12.sp, 700, if (bad) Color.White else C.ink, spacing = 1.sp)
-                    T(when (kind) { "bp" -> "${fmt(v.a)}/${fmt(v.b ?: 0.0)}"; "weight" -> "${fmt(v.a)} кг"; else -> "${fmt(v.a)} уд/мин" },
-                        44.sp, 900, if (bad) Color.White else C.ink, line = 48.sp, spacing = (-1).sp)
+                    T(vitalText(kind, v), 44.sp, 900, if (bad) Color.White else C.ink, line = 48.sp, spacing = (-1).sp)
                     if (word.isNotEmpty()) T(word, 15.sp, 700, if (bad) Color.White else C.ink)
                 }
             }
@@ -601,6 +619,9 @@ fun VitalsScreen() {
                         Box(Modifier.weight(1f)) { Field("Пулс", pulse, { pulse = it.filter { c -> c.isDigit() }.take(3) }, keyboard = KeyboardType.Number) }
                     }
                     "weight" -> Field("Тегло, кг", a, { a = it.filter { c -> c.isDigit() || c == ',' || c == '.' } }, keyboard = KeyboardType.Decimal)
+                    "steps" -> Field("Крачки днес", a, { a = it.filter { c -> c.isDigit() }.take(6) }, keyboard = KeyboardType.Number)
+                    "kcal" -> Field("Активни калории днес", a, { a = it.filter { c -> c.isDigit() }.take(5) }, keyboard = KeyboardType.Number)
+                    "sleep" -> Field("Часове сън тази нощ", a, { a = it.filter { c -> c.isDigit() || c == ',' || c == '.' } }, keyboard = KeyboardType.Decimal)
                     else -> Field("Пулс в покой, уд/мин", a, { a = it.filter { c -> c.isDigit() }.take(3) }, keyboard = KeyboardType.Number)
                 }
                 Pill("Запиши", true, {
@@ -611,7 +632,8 @@ fun VitalsScreen() {
                         x == null -> Ui.toast = "Напиши стойност"
                         kind == "bp" && (y == null || x < 50 || x > 260 || y < 30 || y > 160) -> Ui.toast = "Провери горното и долното"
                         else -> {
-                            out += Vital(Store.id(), pid, now, kind, x, if (kind == "bp") y else null, "Ръчно")
+                            val time = if (kind in listOf("steps", "kcal", "sleep")) LocalDate.now().toString() + "T00:00" else now
+                            out += Vital(Store.id(), pid, time, kind, x, if (kind == "bp") y else null, "Ръчно")
                             if (kind == "bp") num(pulse)?.let { out += Vital(Store.id(), pid, now, "pulse", it, null, "Ръчно") }
                             Store.addVitals(out)
                             if (kind == "weight") Store.updateProfile(Store.profile(pid).copy(weight = fmt(x)))
@@ -623,7 +645,7 @@ fun VitalsScreen() {
             // Health Connect
             Column(Modifier.fillMaxWidth().clip(shape).background(C.blueSoft).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 T("От часовника, кантара, Mi Fitness", 16.sp, 900, C.ink)
-                T("Health Connect събира данните от приложенията за здраве на телефона. Взимам само кръвно, тегло и пулс в покой.", 13.sp, 500, C.muted, line = 18.sp)
+                T("Health Connect събира данните от приложенията за здраве на телефона. Взимам кръвно, тегло, пулс в покой, крачки, активни калории и сън — и ги отчитам в съветите.", 13.sp, 500, C.muted, line = 18.sp)
                 if (hcAvailable) BigButton("Вземи от Health Connect", Ico.DOWN, onClick = {
                     scope.launch {
                         if (Health.granted(ctx).containsAll(Health.permissions)) {
@@ -646,7 +668,7 @@ fun VitalsScreen() {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(Modifier.weight(1f)) {
-                            T(when (kind) { "bp" -> "${fmt(v.a)}/${fmt(v.b ?: 0.0)}"; "weight" -> "${fmt(v.a)} кг"; else -> "${fmt(v.a)} уд/мин" }, 16.sp, 900, C.ink)
+                            T(vitalText(kind, v), 16.sp, 900, C.ink)
                             T("${dateBg(v.time.take(10))} ${v.time.drop(11).take(5)} · ${v.src}", 12.sp, 500, C.muted)
                         }
                         Box(Modifier.size(40.dp).clip(CircleShape).tap { Store.deleteVital(v.id) }, contentAlignment = Alignment.Center) { Icon(Ico.TRASH, C.muted, 16.dp) }
@@ -688,5 +710,138 @@ private fun VitalChart(list: List<Vital>, kind: String, modifier: Modifier) {
         drawText(measurer, dateBg(list.first().time.take(10)), Offset(0f, bottom + 4.dp.toPx()), small)
         val last = dateBg(list.last().time.take(10)); val w = measurer.measure(last, small).size.width
         drawText(measurer, last, Offset(size.width - w, bottom + 4.dp.toPx()), small)
+    }
+}
+
+private fun vitalText(kind: String, v: Vital) = when (kind) {
+    "bp" -> "${fmt(v.a)}/${fmt(v.b ?: 0.0)}"
+    "weight" -> "${fmt(v.a)} кг"
+    "steps" -> "${Math.round(v.a)} крачки"
+    "kcal" -> "${Math.round(v.a)} ккал"
+    "sleep" -> "${fmt(v.a)} ч сън"
+    else -> "${fmt(v.a)} уд/мин"
+}
+
+// ───────────── Blood donation ─────────────
+
+@Composable
+fun DonationsScreen() {
+    val pid = Store.current.value
+    val p = Store.profile(pid)
+    val female = p.sex == "f"
+    val list = Store.donationsOf(pid)
+    val next = bg.anastasov.izsledvaniya.data.Donor.next(pid)
+    val today = LocalDate.now()
+    val ask = rememberNotifyAsk()
+    var date by remember { mutableStateOf(dateBg(today.toString())) }
+    var type by remember { mutableStateOf("whole") }
+    var place by remember { mutableStateOf("") }
+    val latest = Store.latest(pid)
+
+    Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+        ScreenTop("Кръводаряване", if (list.isEmpty()) "Кога може и как влияе на изследванията" else "${list.size} дарявания", Ico.DROP)
+        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val canNow = next == null || !next.isAfter(today)
+            val shape = RoundedCornerShape(22.dp)
+            Column(Modifier.fillMaxWidth().clip(shape).background(if (canNow) C.sky else C.red).padding(18.dp)) {
+                T(if (canNow) "МОЖЕШ ДА ДАРИШ" else "СЛЕДВАЩО ДАРЯВАНЕ", 12.sp, 700, if (canNow) C.ink else Color.White, spacing = 1.sp)
+                T(if (canNow) "Днес" else dateBg(next.toString()), 44.sp, 900, if (canNow) C.ink else Color.White, line = 48.sp, spacing = (-1).sp)
+                val yearAgo = today.minusYears(1).toString()
+                val n = list.count { it.type == "whole" && it.date > yearAgo }
+                T("Цяла кръв за последните 12 месеца: $n от ${bg.anastasov.izsledvaniya.data.Donor.perYear(female)}" + if (p.sex.isEmpty()) " (сложи пол в профила)" else "",
+                    14.sp, 700, if (canNow) C.ink else Color.White)
+            }
+            // Eligibility from what the app knows
+            Column(Modifier.fillMaxWidth().soft(shape).clip(shape).background(C.card).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                T("Проверка по твоите данни", 17.sp, 900, C.ink)
+                val hgb = latest["hgb"]?.first?.takeIf { it.text == null }
+                val ferr = latest["ferr"]?.first?.takeIf { it.text == null }
+                val weight = Store.vitalsOf(pid, "weight").lastOrNull()?.a ?: num(p.weight)
+                Check("Възраст 18–65", p.age?.let { it in 18..65 }, p.age?.let { "$it г." } ?: "сложи година на раждане")
+                Check("Тегло над 50 кг", weight?.let { it >= 50 }, weight?.let { "${fmt(it)} кг" } ?: "запиши тегло")
+                val min = bg.anastasov.izsledvaniya.data.Donor.minHgb(female)
+                Check("Хемоглобин поне ${fmt(min)} g/L", hgb?.let { it.value >= min }, hgb?.let { "${fmt(it.value)} от ${dateBg(latest["hgb"]!!.second.date)}" } ?: "няма изследване")
+                if (ferr != null && ferr.value < 30) T("Феритинът ти е ${fmt(ferr.value)} — запасите от желязо са ниски. Добре е първо да ги възстановиш.", 13.sp, 700, C.redText, line = 18.sp)
+                T("На място лекарят мери хемоглобина с капка от пръста и решава.", 12.sp, 500, C.muted)
+            }
+            // Add
+            Column(Modifier.fillMaxWidth().soft(shape).clip(shape).background(C.card).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                T("Запиши даряване", 17.sp, 900, C.ink)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Pill("Цяла кръв", type == "whole", { type = "whole" })
+                    Pill("Плазма", type == "plasma", { type = "plasma" })
+                    Pill("Тромбоцити", type == "platelets", { type = "platelets" })
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(Modifier.weight(1f)) { Field("Дата", date, { date = it }, keyboard = KeyboardType.Number) }
+                    Box(Modifier.weight(1f)) { Field("Къде (по желание)", place, { place = it }) }
+                }
+                Pill("Запиши", true, {
+                    val d = parseDate(date)
+                    if (d == null) Ui.toast = "Напиши датата като 14.12.2026" else ask {
+                        Store.addDonation(bg.anastasov.izsledvaniya.data.Donation(Store.id(), pid, d, type, place.trim()))
+                        bg.anastasov.izsledvaniya.data.Donor.next(pid)?.takeIf { it.isAfter(today) }?.let { n ->
+                            Store.addReminder(bg.anastasov.izsledvaniya.data.Reminder(Store.id(), pid, n.toString(), "Можеш отново да дариш кръв"))
+                            Ui.toast = "Записано. Ще ти напомня на ${dateBg(n.toString())}"
+                        } ?: run { Ui.toast = "Записано" }
+                        place = ""
+                    }
+                })
+            }
+            list.forEach { d ->
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.card).padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Ico.DROP, C.redText, 18.dp)
+                    Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                        T(dateBg(d.date), 16.sp, 900, C.ink)
+                        T(when (d.type) { "plasma" -> "Плазма"; "platelets" -> "Тромбоцити"; else -> "Цяла кръв" } + if (d.place.isNotEmpty()) " · " + d.place else "", 12.sp, 500, C.muted)
+                    }
+                    Box(Modifier.size(40.dp).clip(CircleShape).tap { Store.deleteDonation(d.id) }, contentAlignment = Alignment.Center) { Icon(Ico.TRASH, C.muted, 16.dp) }
+                }
+            }
+            DonationInfo(female)
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun Check(label: String, ok: Boolean?, sub: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(26.dp).clip(CircleShape).background(when (ok) { true -> C.blueSoft; false -> C.redSoft; null -> C.paper }), contentAlignment = Alignment.Center) {
+            T(when (ok) { true -> "✓"; false -> "✕"; null -> "?" }, 13.sp, 900, when (ok) { true -> C.blueText; false -> C.redText; null -> C.muted })
+        }
+        T("  $label", 15.sp, 700, C.ink, Modifier.weight(1f))
+        T(sub, 12.sp, 500, C.muted)
+    }
+}
+
+@Composable
+private fun DonationInfo(female: Boolean) {
+    val parts = listOf(
+        "Колко често" to "В България мъжете могат да даряват цяла кръв до 5 пъти в годината, жените — до 4, с поне 8 седмици между две дарявания. Плазма и тромбоцити — по-често, по преценка на центъра." +
+            (if (female) " При млади жени с обилна менструация е по-разумно 1–2 пъти в годината — железните запаси се изчерпват най-лесно." else ""),
+        "Кой може" to "На 18–65 години, над 50 кг, здрав в момента, хемоглобин поне 135 g/L за мъже и 125 g/L за жени. Не се дарява при бременност, кърмене, менструация, до 6 месеца след татуировка или пиърсинг.",
+        "Как влияе на изследванията" to "Даряват се 450 мл кръв. Хемоглобинът пада малко и се възстановява за 4–8 седмици. Феритинът (запасът от желязо) пада повече и се възстановява за 2–4 месеца. Приложението отчита това: ако изследването е до 4 месеца след даряване, ще ти каже, че ниският хемоглобин или феритин може да е от него.",
+        "Полезно ли е за теб" to "Основната полза е за болния, който получава кръвта. За теб: безплатна проверка на кръвната група, хемоглобина и за някои инфекции. При натрупване на желязо (хемохроматоза) редовното кръвопускане е лечение. Твърденията, че даряването пази сърцето на здрави хора, не са доказани.",
+        "Кога да не даряваш" to "Ако феритинът ти е нисък, хемоглобинът е на границата, имаш анемия или се чувстваш уморен след предишното даряване. Тогава първо възстанови желязото.",
+        "Преди и след" to "Преди: наспи се, хапни леко (не на гладно) и пий много вода. След: още течности, без тежки усилия и алкохол до края на деня, превръзката — поне 2 часа."
+    )
+    val shape = RoundedCornerShape(22.dp)
+    Column(Modifier.fillMaxWidth().soft(shape).clip(shape).background(C.card).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        T("Какво да знаеш", 17.sp, 900, C.ink)
+        parts.forEach { (h, b) ->
+            var open by remember { mutableStateOf(false) }
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.paper).tap(scaleTo = 0.99f) { open = !open }.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    T(h, 15.sp, 700, C.ink, Modifier.weight(1f))
+                    T(if (open) "−" else "+", 18.sp, 900, C.muted)
+                }
+                AnimatedVisibility(open) { T(b, 14.sp, 500, C.ink, Modifier.padding(top = 8.dp), line = 20.sp) }
+            }
+        }
+        T("Източник: изискванията на центровете по трансфузионна хематология в България. Решението на място е на лекаря.", 12.sp, 500, C.muted, line = 16.sp)
     }
 }

@@ -60,6 +60,7 @@ sealed class Screen {
     data class Compare(val a: String, val b: String? = null) : Screen()
     data class Profile(val id: String) : Screen()
     object Vitals : Screen()
+    object Donations : Screen()
     object Meds : Screen()
     object Calc : Screen()
     object Panels : Screen()
@@ -182,7 +183,7 @@ private fun Screen.depth(): Int = when (this) {
     Screen.Settings, is Screen.System, is Screen.Test, is Screen.Slip -> 1
     is Screen.Browser -> 2
     is Screen.Review -> 3
-    Screen.Summary, Screen.Search, is Screen.Profile, Screen.Vitals, Screen.Meds, Screen.Calc, Screen.Panels -> 1
+    Screen.Summary, Screen.Search, is Screen.Profile, Screen.Vitals, Screen.Donations, Screen.Meds, Screen.Calc, Screen.Panels -> 1
     is Screen.Panel -> 2
     is Screen.Marker, is Screen.Compare -> 2
 }
@@ -241,6 +242,7 @@ fun App() {
                 is Screen.Compare -> CompareScreen(s.a, s.b)
                 is Screen.Profile -> ProfileScreen(s.id)
                 Screen.Vitals -> VitalsScreen()
+                Screen.Donations -> DonationsScreen()
                 Screen.Meds -> MedsScreen()
                 Screen.Calc -> CalcScreen()
                 Screen.Panels -> PanelsScreen()

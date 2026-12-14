@@ -56,3 +56,14 @@ class MarkerDbTest {
         bg.anastasov.izsledvaniya.data.Markers.setLearned(emptyMap())
     }
 }
+
+class DietTest {
+    @Test
+    fun veganGetsNoMeatTips() {
+        val d = bg.anastasov.izsledvaniya.data.Diet
+        val tips = bg.anastasov.izsledvaniya.data.Advice.tips("ferr", bg.anastasov.izsledvaniya.data.Status.LOW).filter { d.fits("vegan", it) }
+        assertTrue(tips.none { it.contains("месо", ignoreCase = true) })
+        assertTrue(d.extra("vegan", "b12", bg.anastasov.izsledvaniya.data.Status.LOW).isNotEmpty())
+        assertEquals(56L, bg.anastasov.izsledvaniya.data.Donor.gapDays("whole"))
+    }
+}

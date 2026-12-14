@@ -121,7 +121,7 @@ fun MarkerScreen(id: String) {
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (Markers.isCustom(id)) UnknownCard(id, hist.lastOrNull()?.second)
             if (last != null) BigValue(last, hist)
-            if (last != null) ConditionHint(Conditions.explain(hist.last().second, id))
+            if (last != null) ConditionHint(bg.anastasov.izsledvaniya.data.Personal.why(pid, hist.last().second, id))
 
             if (numeric.isNotEmpty()) {
                 val shape = RoundedCornerShape(22.dp)
@@ -142,7 +142,7 @@ fun MarkerScreen(id: String) {
             TargetCard(id, last)
             if (last != null) {
                 MeaningCard(name, last, hist)
-                val tips = Advice.tips(id, last.status())
+                val tips = bg.anastasov.izsledvaniya.data.Personal.tips(pid, id, last, hist.last().second)
                 if (tips.isNotEmpty()) TipsCard(tips)
             }
             RemindCard(id, name, last)
@@ -215,7 +215,7 @@ private fun PointDetail(r: Reading, t: LabTest) {
         Column(Modifier.weight(1f)) {
             T("${dateBg(t.date)} · ${t.lab}", 13.sp, 700, C.ink)
             if (t.note.isNotBlank()) T("📝 " + t.note, 13.sp, 500, C.muted, line = 18.sp)
-            Conditions.explain(t, r.markerId).forEach { T("⚠ $it", 12.sp, 500, C.muted, line = 16.sp) }
+            bg.anastasov.izsledvaniya.data.Personal.why(Store.current.value, t, r.markerId).forEach { T("⚠ $it", 12.sp, 500, C.muted, line = 16.sp) }
         }
         T(fmt(r.value), 18.sp, 900, if (r.bad()) C.redText else C.blueText)
     }

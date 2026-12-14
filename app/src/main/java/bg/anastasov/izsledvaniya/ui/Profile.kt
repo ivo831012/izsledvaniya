@@ -55,6 +55,7 @@ fun ProfileScreen(id: String) {
     var months by remember(id) { mutableStateOf(p0.remindMonths) }
     var sex by remember(id) { mutableStateOf(p0.sex) }
     var born by remember(id) { mutableStateOf(p0.birthYear) }
+    var diet by remember(id) { mutableStateOf(p0.diet) }
     val ask = rememberNotifyAsk()
 
     fun save() {
@@ -63,7 +64,7 @@ fun ProfileScreen(id: String) {
             Store.profile(id).copy(
                 name = name.trim().ifEmpty { p0.name }, blood = blood, height = height.trim(), weight = weight.trim(),
                 allergies = allergies.trim(), conditions = conditions.trim(), meds = meds.trim(), remindMonths = months,
-                sex = sex, birthYear = born.trim()
+                sex = sex, birthYear = born.trim(), diet = diet
             )
         )
     }
@@ -96,6 +97,17 @@ fun ProfileScreen(id: String) {
                         T("Индекс на телесна маса", 14.sp, 700, C.ink, Modifier.weight(1f))
                         T("${fmt(Math.round(bmi * 10) / 10.0)} · $word", 15.sp, 900, if (bmi in 18.5..25.0) C.blueText else C.redText)
                     }
+                }
+                Column {
+                    T("Хранителен режим", 13.sp, 700, C.muted, Modifier.padding(bottom = 6.dp))
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        bg.anastasov.izsledvaniya.data.Diet.all.forEach { (k, l) -> Pill(l, diet == k, { diet = k }) }
+                    }
+                    val watch = bg.anastasov.izsledvaniya.data.Diet.watch(diet)
+                    if (watch.isNotEmpty()) T(
+                        "Съветите ще са според режима. Следи особено: " + watch.joinToString(", ") { bg.anastasov.izsledvaniya.data.Markers.nameOf(it) } + ".",
+                        12.sp, 500, C.muted, Modifier.padding(top = 6.dp), line = 17.sp
+                    )
                 }
                 NoteField("Алергии", allergies, { allergies = it }, "например пеницилин, ядки")
                 NoteField("Хронични заболявания", conditions, { conditions = it }, "ако има")

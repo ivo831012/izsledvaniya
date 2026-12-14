@@ -25,10 +25,15 @@ data class Profile(
     val targets: Map<String, Pair<Double, Boolean>> = emptyMap(),
     /** "m" or "f" — for eGFR and the norms that differ. */
     val sex: String = "",
-    val birthYear: String = ""
+    val birthYear: String = "",
+    /** "", "veg" (вегетарианец), "vegan", "pesc" (пескетарианец), "lowcarb" — see [Diet]. */
+    val diet: String = ""
 ) {
     val age: Int? get() = birthYear.toIntOrNull()?.let { java.time.LocalDate.now().year - it }?.takeIf { it in 1..120 }
 }
+
+/** One blood donation: "whole" (цяла кръв), "plasma", "platelets". */
+data class Donation(val id: String, val profileId: String, val date: String, val type: String = "whole", val place: String = "")
 
 /** A medicine or supplement and when it was taken — drawn under the charts. */
 data class Med(val id: String, val profileId: String, val name: String, val dose: String, val start: String, val end: String? = null)
@@ -84,6 +89,7 @@ object Store {
     /** Lab names the person connected by hand, normalized → marker id. */
     val learned = HashMap<String, String>()
     val vitals = mutableStateListOf<Vital>()
+    val donations = mutableStateListOf<Donation>()
     /** The last time the "time for a new test" notice went out, per person. */
     val nudged = HashMap<String, String>()
     val current = mutableStateOf("me")
@@ -151,10 +157,16 @@ object Store {
     fun medsOf(pid: String) = meds.filter { it.profileId == pid }.sortedByDescending { it.start }
     fun saveMed(m: Med) { meds.removeAll { it.id == m.id }; meds += m; save() }
     fun deleteMed(id: String) { meds.removeAll { it.id == id }; save() }
+    fun donationsOf(pid: String) = donations.filter { it.profileId == pid }.sortedByDescending { it.date }
+    fun addDonation(d: Donation) { donations += d; save() }
+    fun deleteDonation(id: String) { donations.removeAll { it.id == id }; save() }
     fun vitalsOf(pid: String, kind: String) = vitals.filter { it.profileId == pid && it.kind == kind }.sortedBy { it.time }
     fun addVitals(vs: List<Vital>): Int {
         // The same reading from Health Connect twice is kept once.
-        val fresh = vs.filter { v -> vitals.none { it.profileId == v.profileId && it.kind == v.kind && it.time.take(16) == v.time.take(16) } }
+        // Daily totals (steps, calories, sleep) are replaced: today's number grows during the day.
+        val daily = setOf("steps", "kcal", "sleep")
+        vs.filter { it.kind in daily }.forEach { v -> vitals.removeAll { it.profileId == v.profileId && it.kind == v.kind && it.time.take(10) == v.time.take(10) } }
+        val fresh = vs.filter { v -> v.kind in daily || vitals.none { it.profileId == v.profileId && it.kind == v.kind && it.time.take(16) == v.time.take(16) } }
         vitals += fresh; if (fresh.isNotEmpty()) save(); return fresh.size
     }
     fun deleteVital(id: String) { vitals.removeAll { it.id == id }; save() }
@@ -164,7 +176,7 @@ object Store {
     fun deleteProfile(id: String) {
         if (id == "me") return
         profiles.removeAll { it.id == id }; tests.removeAll { it.profileId == id }; slips.removeAll { it.profileId == id }
-        reminders.removeAll { it.profileId == id }; meds.removeAll { it.profileId == id }; vitals.removeAll { it.profileId == id }
+        reminders.removeAll { it.profileId == id }; donations.removeAll { it.profileId == id }; meds.removeAll { it.profileId == id }; vitals.removeAll { it.profileId == id }
         if (current.value == id) current.value = "me"
         save()
     }
@@ -177,7 +189,7 @@ object Store {
     private fun JSONObject.str(k: String) = optString(k, "")
 
     private fun fromJson(o: JSONObject) {
-        profiles.clear(); tests.clear(); slips.clear(); reminders.clear(); nudged.clear(); meds.clear(); vitals.clear(); learned.clear()
+        profiles.clear(); tests.clear(); slips.clear(); reminders.clear(); nudged.clear(); meds.clear(); vitals.clear(); learned.clear(); donations.clear()
         o.optJSONObject("learned")?.let { n -> n.keys().forEach { learned[it] = n.getString(it) } }
         o.optJSONArray("profiles")?.let { a ->
             for (i in 0 until a.length()) a.getJSONObject(i).let { p ->
@@ -186,7 +198,7 @@ object Store {
                     t.keys().asSequence().associateWith { k -> t.getJSONObject(k).let { it.getDouble("v") to it.optBoolean("below", true) } }
                 } ?: emptyMap()
                 profiles += Profile(p.getString("id"), p.getString("name"), p.str("blood"), p.str("h"), p.str("w"), p.str("all"), p.str("cond"), p.str("meds"),
-                    p.optInt("rem", 12), fav, tg, p.str("sex"), p.str("by"))
+                    p.optInt("rem", 12), fav, tg, p.str("sex"), p.str("by"), p.str("diet"))
             }
         }
         o.optJSONArray("tests")?.let { a ->
@@ -215,6 +227,9 @@ object Store {
         o.optJSONArray("meds")?.let { a ->
             for (i in 0 until a.length()) a.getJSONObject(i).let { meds += Med(it.getString("id"), it.getString("p"), it.getString("name"), it.str("dose"), it.getString("start"), it.str("end").ifEmpty { null }) }
         }
+        o.optJSONArray("don")?.let { a ->
+            for (i in 0 until a.length()) a.getJSONObject(i).let { donations += Donation(it.getString("id"), it.getString("p"), it.getString("date"), it.optString("type", "whole"), it.str("place")) }
+        }
         o.optJSONArray("vit")?.let { a ->
             for (i in 0 until a.length()) a.getJSONObject(i).let {
                 vitals += Vital(it.getString("id"), it.getString("p"), it.getString("t"), it.getString("k"), it.getDouble("a"), if (it.has("b")) it.getDouble("b") else null, it.str("src"))
@@ -233,7 +248,7 @@ object Store {
         o.put("profiles", JSONArray().apply {
             profiles.forEach { p ->
                 put(JSONObject().put("id", p.id).put("name", p.name).put("blood", p.blood).put("h", p.height).put("w", p.weight)
-                    .put("all", p.allergies).put("sex", p.sex).put("by", p.birthYear).put("cond", p.conditions).put("meds", p.meds).put("rem", p.remindMonths)
+                    .put("all", p.allergies).put("sex", p.sex).put("by", p.birthYear).put("diet", p.diet).put("cond", p.conditions).put("meds", p.meds).put("rem", p.remindMonths)
                     .put("fav", JSONArray(p.favorites))
                     .put("tg", JSONObject().apply { p.targets.forEach { (k, v) -> put(k, JSONObject().put("v", v.first).put("below", v.second)) } }))
             }
@@ -256,6 +271,7 @@ object Store {
         o.put("rem", JSONArray().apply { reminders.forEach { put(JSONObject().put("id", it.id).put("p", it.profileId).put("date", it.date).put("text", it.text)) } })
         o.put("meds", JSONArray().apply { meds.forEach { put(JSONObject().put("id", it.id).put("p", it.profileId).put("name", it.name).put("dose", it.dose).put("start", it.start).put("end", it.end ?: "")) } })
         o.put("vit", JSONArray().apply { vitals.forEach { v -> put(JSONObject().put("id", v.id).put("p", v.profileId).put("t", v.time).put("k", v.kind).put("a", v.a).put("src", v.src).apply { v.b?.let { put("b", it) } }) } })
+        o.put("don", JSONArray().apply { donations.forEach { put(JSONObject().put("id", it.id).put("p", it.profileId).put("date", it.date).put("type", it.type).put("place", it.place)) } })
         o.put("learned", JSONObject().apply { learned.forEach { (k, v) -> put(k, v) } })
         o.put("nudged", JSONObject().apply { nudged.forEach { (k, v) -> put(k, v) } })
         return o

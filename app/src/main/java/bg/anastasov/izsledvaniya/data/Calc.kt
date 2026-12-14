@@ -98,6 +98,12 @@ object Panels {
             PanelItem("Кръвна група и Rh", emptyList()),
             PanelItem("Рубеола IgG, токсоплазма, хепатит B и C, HIV, сифилис", emptyList())
         )),
+        Panel("plant", "Растителен режим", "За вегетарианци и вегани — веднъж в годината", listOf(
+            cbc, m("b12"), m("ferr"), m("vitd"), m("zn"), m("fol"), m("ca"), m("tsh")
+        )),
+        Panel("donor", "Кръводарител", "При редовно кръводаряване", listOf(
+            cbc, m("ferr"), m("fe"), m("tsat")
+        )),
         Panel("sport", "Спорт", "При тежки тренировки", listOf(
             cbc, m("ferr"), m("vitd"), m("mg"), m("ck"), m("crea"), m("testo"), m("cort")
         ))

@@ -84,6 +84,12 @@ object Report {
             extra += "Кръвно (последни): " + l.reversed().joinToString(", ") { "${fmt(it.a)}/${fmt(it.b ?: 0.0)} (${bg(it.time.take(10)).take(5)})" }
         }
         Store.vitalsOf(profileId, "weight").lastOrNull()?.let { extra += "Тегло: ${fmt(it.a)} кг (${bg(it.time.take(10))})" }
+        if (p.diet.isNotEmpty()) extra += "Хранителен режим: ${Diet.label(p.diet)}"
+        Activity.avg(profileId, "steps")?.let { extra += "Крачки (средно за 30 дни): ${Math.round(it)}" }
+        Activity.avg(profileId, "sleep")?.let { extra += "Сън (средно за 30 дни): ${fmt(it)} ч" }
+        Store.donationsOf(profileId).firstOrNull()?.let { d ->
+            extra += "Кръводарител: ${Store.donationsOf(profileId).count { it.date > LocalDate.now().minusYears(1).toString() }} пъти за година, последно ${bg(d.date)}"
+        }
         Store.medsOf(profileId).take(8).forEach { m ->
             extra += "• ${m.name}${if (m.dose.isNotBlank()) " " + m.dose else ""} — от ${bg(m.start)}" + (m.end?.let { " до ${bg(it)}" } ?: ", взима в момента")
         }
