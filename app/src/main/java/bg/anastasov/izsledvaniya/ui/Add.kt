@@ -208,6 +208,14 @@ fun BrowserScreen(lab: String, user: String, pass: String, slipId: String?, star
     var web by remember { mutableStateOf<WebView?>(null) }
     var loading by remember { mutableStateOf(true) }
     var title by remember { mutableStateOf(lab) }
+    var progress by remember { mutableStateOf(0) }
+    var noForm by remember { mutableStateOf(false) }
+    val errors = remember { mutableStateListOf<String>() }
+
+    fun openOutside() {
+        val url = web?.url ?: Labs.portal(lab)
+        runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url))) }
+    }
 
     fun fill() { web?.evaluateJavascript(Labs.fillScript(user, pass), null) }
     fun readPdf(bytes: ByteArray) {
@@ -263,6 +271,9 @@ fun BrowserScreen(lab: String, user: String, pass: String, slipId: String?, star
             }
             RoundButton(Ico.KEY, "Попълни", { fill(); Ui.toast = "Попълних потребителя и паролата" })
         }
+        Box(Modifier.fillMaxWidth().height(3.dp).background(C.sky)) {
+            if (loading) Box(Modifier.fillMaxWidth(progress / 100f).height(3.dp).background(C.ink))
+        }
         AndroidView(
             factory = { c ->
                 WebView(c).apply {
@@ -272,6 +283,21 @@ fun BrowserScreen(lab: String, user: String, pass: String, slipId: String?, star
                     settings.useWideViewPort = true
                     settings.builtInZoomControls = true
                     settings.displayZoomControls = false
+                    settings.databaseEnabled = true
+                    settings.javaScriptCanOpenWindowsAutomatically = true
+                    settings.mediaPlaybackRequiresUserGesture = false
+                    // Some lab sites refuse the WebView's own user agent; present the normal Chrome one.
+                    settings.userAgentString = settings.userAgentString.replace("; wv", "").replace(Regex("Version/\\d+\\.\\d+ "), "")
+                    android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                    webChromeClient = object : android.webkit.WebChromeClient() {
+                        override fun onProgressChanged(view: WebView, p: Int) { progress = p }
+                        override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean {
+                            if (m.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR) {
+                                errors += m.message().take(160); if (errors.size > 6) errors.removeAt(0)
+                            }
+                            return true
+                        }
+                    }
                     android.webkit.CookieManager.getInstance().setAcceptCookie(true)
                     webViewClient = object : WebViewClient() {
                         override fun onPageFinished(view: WebView, url: String) {
@@ -280,6 +306,14 @@ fun BrowserScreen(lab: String, user: String, pass: String, slipId: String?, star
                             view.evaluateJavascript(Labs.fillScript(user, pass), null)
                             // Single-page sites draw the form a moment later.
                             view.postDelayed({ view.evaluateJavascript(Labs.fillScript(user, pass), null) }, 1200)
+                            view.postDelayed({ view.evaluateJavascript(Labs.fillScript(user, pass), null) }, 3500)
+                            // No fields and no text after a while: the site does not draw inside the app.
+                            view.postDelayed({
+                                view.evaluateJavascript("(function(){var t=(document.body&&document.body.innerText||'').trim().length;return document.querySelectorAll('input').length+':'+t;})()") { r ->
+                                    val parts = r.trim('"').split(':')
+                                    noForm = (parts.getOrNull(0)?.toIntOrNull() ?: 0) == 0 && (parts.getOrNull(1)?.toIntOrNull() ?: 0) < 200
+                                }
+                            }, 8000)
                         }
                         override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) { loading = true }
                     }
@@ -307,7 +341,17 @@ fun BrowserScreen(lab: String, user: String, pass: String, slipId: String?, star
             modifier = Modifier.weight(1f).fillMaxWidth()
         )
         Column(Modifier.fillMaxWidth().background(C.card).navigationBarsPadding().padding(16.dp)) {
-            T("Влез, отвори резултата и натисни „Вземи резултата“. Ако сайтът има „Изтегли PDF“, можеш да натиснеш и него.", 13.sp, 500, C.muted, Modifier.padding(bottom = 10.dp), line = 18.sp)
+            if (noForm) {
+                Column(Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(16.dp)).background(C.redSoft).padding(12.dp)) {
+                    T("Сайтът не се показва тук.", 14.sp, 700, C.redText)
+                    T("Отвори го в Chrome, натисни „Изтегли PDF“ и после „Сподели“ → Изследвания. Резултатът влиза сам.", 13.sp, 500, C.ink, line = 18.sp)
+                    if (errors.isNotEmpty()) T(errors.last(), 11.sp, 500, C.muted, Modifier.padding(top = 6.dp), maxLines = 2)
+                    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Pill("Отвори в Chrome", true, { openOutside() })
+                        Pill("Зареди пак", false, { noForm = false; web?.reload() })
+                    }
+                }
+            } else T("Влез, отвори резултата и натисни „Вземи резултата“. Ако сайтът има „Изтегли PDF“, можеш да натиснеш и него.", 13.sp, 500, C.muted, Modifier.padding(bottom = 10.dp), line = 18.sp)
             BigButton("Вземи резултата", Ico.CHECK, onClick = { take() })
         }
     }

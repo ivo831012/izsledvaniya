@@ -32,6 +32,11 @@ class MainActivity : ComponentActivity() {
 
     /** A PDF or photo shared from another app ("Сподели" → Изследвания). */
     private fun handle(i: Intent?) {
+        if (i?.action == Intent.ACTION_VIEW) {
+            val u = i.data ?: return
+            Ui.pendingUri = u to (i.type ?: contentResolver.getType(u) ?: "application/pdf")
+            return
+        }
         if (i?.action != Intent.ACTION_SEND) return
         val uri: Uri = (if (Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
         else @Suppress("DEPRECATION") i.getParcelableExtra(Intent.EXTRA_STREAM)) ?: return

@@ -93,7 +93,8 @@ object Ui {
                         lab = login.lab ?: Parser.detectLab(qr),
                         user = login.user.ifEmpty { fromQr.user },
                         pass = login.pass.ifEmpty { fromQr.pass },
-                        url = qr.takeIf { it.startsWith("http") }
+                        // Only a link that goes somewhere specific; a bare homepage (like Рамус's) is worse than the known portal.
+                        url = qr.takeIf { it.startsWith("http") && runCatching { val u = java.net.URI(it); (u.path ?: "").length > 1 || u.query != null }.getOrDefault(false) }
                     )
                 }
                 go(Screen.Slip(login))
