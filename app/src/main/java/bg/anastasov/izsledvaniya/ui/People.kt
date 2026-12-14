@@ -65,11 +65,17 @@ fun FamilyScreen() {
                                 T(p.name.take(1).uppercase(), 20.sp, 900, C.ink)
                             }
                             Column(Modifier.weight(1f)) {
-                                T(p.name, 18.sp, 900, C.ink)
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    T(p.name, 18.sp, 900, C.ink)
+                                    BloodBadge(p.blood)
+                                }
                                 T(
                                     if (tests.isEmpty()) "Още няма изследвания" else "${tests.size} изследвания · " + (if (bad == 0) "всичко в норма" else "$bad за внимание"),
                                     13.sp, 500, if (bad > 0) C.redText else C.muted
                                 )
+                            }
+                            Box(Modifier.size(40.dp).clip(CircleShape).background(C.blueSoft).tap { Ui.go(Screen.Profile(p.id)) }, contentAlignment = Alignment.Center) {
+                                Icon(Ico.USER, C.blueText, 20.dp)
                             }
                             Box(Modifier.size(40.dp).clip(CircleShape).tap { editing = if (editing == p.id) null else p.id; name = p.name }, contentAlignment = Alignment.Center) {
                                 Icon(Ico.EDIT, C.muted, 20.dp)
@@ -122,6 +128,28 @@ fun SettingsScreen() {
             if (Ui.update != null) UpdateCard()
             else BigButton(if (Ui.updChecking) "Проверявам…" else "Провери за нова версия", Ico.REFRESH, onClick = { Ui.checkUpdate(ctx, scope, silent = false) }, bg = C.ink, fg = C.paper)
 
+            BackupSection()
+
+            T("Напомняния", 18.sp, 900, C.ink, Modifier.padding(top = 12.dp))
+            val me = Store.profile()
+            T(
+                (if (me.remindMonths > 0) "За ново изследване: на всеки ${me.remindMonths} месеца." else "За ново изследване: изключено.") +
+                    " Промени го в профила.", 14.sp, 500, C.muted, line = 20.sp
+            )
+            Pill("Профил на ${me.name}", false, { Ui.go(Screen.Profile(me.id)) })
+            Store.reminders.filter { it.profileId == me.id }.sortedBy { it.date }.forEach { r ->
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.card).padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        T(r.text, 15.sp, 700, C.ink, maxLines = 1)
+                        T(dateBg(r.date), 12.sp, 500, C.muted)
+                    }
+                    Box(Modifier.size(40.dp).clip(CircleShape).tap { Store.doneReminder(r.id) }, contentAlignment = Alignment.Center) { Icon(Ico.TRASH, C.muted, 18.dp) }
+                }
+            }
+
             T("Картончета", 18.sp, 900, C.ink, Modifier.padding(top = 12.dp))
             val slips = Store.slips.filter { it.profileId == Store.current.value }.sortedByDescending { it.added }
             if (slips.isEmpty()) T("Тук ще са картончетата, от които си взимал резултати — за да ги отвориш пак.", 14.sp, 500, C.muted, line = 20.sp)
@@ -149,6 +177,48 @@ fun SettingsScreen() {
             Spacer(Modifier.height(16.dp))
             T("Разработено от Ивайло Анастасов", 13.sp, 700, C.muted)
             T("Изследвания ${BuildConfig.VERSION_NAME}", 13.sp, 500, C.muted, Modifier.padding(bottom = 24.dp))
+        }
+    }
+}
+
+/** Everything in one file — to keep in Google Drive or move to a new phone. */
+@Composable
+private fun BackupSection() {
+    val ctx = LocalContext.current
+    var pending by remember { mutableStateOf<String?>(null) }
+    val save = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            val ok = runCatching { ctx.contentResolver.openOutputStream(uri)?.use { it.write(Store.exportText().toByteArray()) } }.isSuccess
+            Ui.toast = if (ok) "Копието е запазено" else "Не успях да запазя копието"
+        }
+    }
+    val open = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) pending = runCatching { ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } }.getOrNull()
+            ?: run { Ui.toast = "Не успях да прочета файла"; null }
+    }
+    T("Резервно копие", 18.sp, 900, C.ink, Modifier.padding(top = 12.dp))
+    T("Всички хора, изследвания, бележки и цели в един файл. Запази го в Google Drive — ако смениш телефона, го възстановяваш. Паролите от картончетата не влизат.", 14.sp, 500, C.muted, line = 20.sp)
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        BigButton("Запази", Ico.DOWN, onClick = { save.launch("izsledvaniya-${java.time.LocalDate.now()}.json") }, modifier = Modifier.weight(1f), bg = C.ink, fg = C.paper)
+        BigButton("Възстанови", Ico.UPLOAD, onClick = { open.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }, modifier = Modifier.weight(1f), bg = C.blueSoft, fg = C.blueText)
+    }
+    pending?.let { text ->
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.redSoft).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            T("Да заменя ли сегашните данни с тези от копието?", 15.sp, 700, C.redText)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Pill("Не", false, { pending = null })
+                Box(
+                    Modifier.height(40.dp).clip(CircleShape).background(C.red).tap {
+                        Ui.toast = if (Store.importText(text)) "Възстановено: ${Store.tests.size} изследвания" else "Това не е копие от Изследвания"
+                        pending = null
+                    }.padding(horizontal = 16.dp),
+                    contentAlignment = Alignment.Center
+                ) { T("Замени", 14.sp, 700, Color.White) }
+            }
         }
     }
 }

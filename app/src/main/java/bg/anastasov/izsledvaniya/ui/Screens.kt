@@ -56,7 +56,7 @@ fun SystemScreen(sys: Sys) {
             Ico.forSys(sys.icon), sum?.isBad == true
         )
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            readings.forEachIndexed { i, (r, _) -> RangeCard(r, Modifier.appear(i)) { focus = r.markerId } }
+            readings.forEachIndexed { i, (r, _) -> RangeCard(r, Modifier.appear(i)) { Ui.go(Screen.Marker(r.markerId)) } }
             focus?.let { id ->
                 val hist = Store.history(pid, id)
                 if (hist.isNotEmpty()) {
@@ -183,10 +183,14 @@ fun TestScreen(id: String) {
             }
         }
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            TestNoteCard(t.id, t.note)
+            if (Store.testsOf(t.profileId).size > 1) {
+                BigButton("Сравни с друго изследване", Ico.COMPARE, onClick = { Ui.go(Screen.Compare(t.id)) }, bg = C.blueSoft, fg = C.blueText)
+            }
             var i = 0
             groups.forEach { (sys, rs) ->
                 T(sys.title, 18.sp, 900, C.ink, Modifier.padding(top = 6.dp))
-                rs.forEach { r -> RangeCard(r, Modifier.appear(i++)) { Ui.go(Screen.System(sys)) } }
+                rs.forEach { r -> RangeCard(r, Modifier.appear(i++)) { Ui.go(Screen.Marker(r.markerId)) } }
             }
             Spacer(Modifier.height(24.dp))
         }

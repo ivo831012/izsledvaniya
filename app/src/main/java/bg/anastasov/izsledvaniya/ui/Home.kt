@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -87,6 +89,7 @@ fun HomeScreen() {
                     Spacer(Modifier.size(8.dp))
                     Box(Modifier.size(32.dp).clip(CircleShape).tap { Ui.go(Screen.Settings) }, contentAlignment = Alignment.Center) { Icon(Ico.GEAR, C.ink, 22.dp, 1.8f) }
                 }
+                if (!person?.blood.isNullOrBlank()) Row(Modifier.padding(top = 8.dp)) { BloodBadge(person!!.blood, dark = true) }
                 T(if (last != null) dateShort(last.date) else "Здравей", 52.sp, 900, C.ink, Modifier.padding(top = 8.dp, bottom = 2.dp), line = 54.sp, spacing = (-1).sp)
                 val bad = sums.sumOf { it.bad.size }
                 val count = Store.latest(pid).size
@@ -120,6 +123,9 @@ fun HomeScreen() {
             if (sums.isEmpty()) {
                 EmptyHome()
             } else {
+                SearchBar(Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp))
+                SummaryCard(pid, Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp))
+                Favorites(pid)
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 10.dp), verticalAlignment = Alignment.Bottom) {
                     T("По системи", 22.sp, 900, C.ink, Modifier.weight(1f))
                     val labs = tests.map { it.lab }.distinct().size
@@ -184,6 +190,74 @@ fun AddOption(d: String, title: String, sub: String, index: Int, onClick: () -> 
         Column(Modifier.weight(1f)) {
             T(title, 16.sp, 700, C.ink)
             T(sub, 13.sp, 500, C.muted, line = 18.sp)
+        }
+    }
+}
+
+@Composable
+private fun SearchBar(modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().height(50.dp).soft(CircleShape).clip(CircleShape).background(C.card).tap(scaleTo = 0.98f) { Ui.go(Screen.Search) }
+            .padding(horizontal = 18.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Ico.SEARCH, C.muted, 18.dp)
+        T("  Търси показател", 15.sp, 500, C.muted)
+    }
+}
+
+/** "От миналия път: 3 по-добре, 1 по-зле" — opens the full summary and the report for the doctor. */
+@Composable
+private fun SummaryCard(pid: String, modifier: Modifier = Modifier) {
+    val ch = bg.anastasov.izsledvaniya.data.Insights.changes(pid)
+    val better = ch.count { it.trend == bg.anastasov.izsledvaniya.data.Trend.BETTER }
+    val worse = ch.count { it.trend == bg.anastasov.izsledvaniya.data.Trend.WORSE && it.now.bad() }
+    val stuck = ch.count { it.streak >= 2 }
+    val shape = RoundedCornerShape(22.dp)
+    Row(
+        modifier.fillMaxWidth().appear(0).clip(shape).background(C.ink).tap(scaleTo = 0.98f) { Ui.go(Screen.Summary) }.padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Column(Modifier.weight(1f)) {
+            T("Обобщение и справка", 17.sp, 900, C.paper)
+            val parts = listOfNotNull(
+                better.takeIf { it > 0 }?.let { "$it по-добре" },
+                worse.takeIf { it > 0 }?.let { "$it по-зле" },
+                stuck.takeIf { it > 0 }?.let { "$it трайно извън" }
+            )
+            T(if (parts.isEmpty()) "Какво се промени · PDF за лекаря" else parts.joinToString(" · "), 13.sp, 500, C.inkSoft, maxLines = 1)
+        }
+        Box(Modifier.size(40.dp).clip(CircleShape).background(C.sky), contentAlignment = Alignment.Center) { Icon(Ico.SUMMARY, C.ink, 20.dp, 2.4f) }
+    }
+}
+
+/** The person's starred markers with a small line each. */
+@Composable
+private fun Favorites(pid: String) {
+    val favs = Store.profile(pid).favorites.filter { Store.history(pid, it).isNotEmpty() }
+    if (favs.isEmpty()) return
+    T("Любими", 22.sp, 900, C.ink, Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 10.dp))
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        favs.forEachIndexed { i, id ->
+            val hist = Store.history(pid, id)
+            val last = hist.last().first
+            val bad = last.bad()
+            val shape = RoundedCornerShape(20.dp)
+            Column(
+                Modifier.width(150.dp).appear(i).soft(shape).clip(shape).background(C.card)
+                    .border(2.dp, if (bad) C.red else Color.White, shape)
+                    .tap(scaleTo = 0.97f) { Ui.go(Screen.Marker(id)) }.padding(14.dp)
+            ) {
+                T(Markers.nameOf(id), 13.sp, 700, C.muted, maxLines = 1)
+                Row(verticalAlignment = Alignment.Bottom) {
+                    T(last.text ?: fmt(last.value), 24.sp, 900, if (bad) C.redText else C.ink)
+                    if (last.unit.isNotEmpty()) T(" " + last.unit, 11.sp, 500, C.muted, Modifier.padding(bottom = 3.dp), maxLines = 1)
+                }
+                Sparkline(hist.filter { it.first.text == null }.takeLast(8).map { it.first.value }, bad, Modifier.padding(top = 8.dp).fillMaxWidth().height(34.dp))
+            }
         }
     }
 }

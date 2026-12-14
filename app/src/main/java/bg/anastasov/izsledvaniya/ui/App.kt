@@ -54,6 +54,11 @@ sealed class Screen {
     data class Slip(val login: SlipLogin, val slipId: String? = null) : Screen()
     data class Browser(val lab: String, val user: String, val pass: String, val slipId: String?, val url: String? = null) : Screen()
     data class Review(val draft: Draft) : Screen()
+    object Summary : Screen()
+    object Search : Screen()
+    data class Marker(val id: String) : Screen()
+    data class Compare(val a: String, val b: String? = null) : Screen()
+    data class Profile(val id: String) : Screen()
 }
 
 /** What was read from a sheet, waiting for the user to check it. */
@@ -170,6 +175,8 @@ private fun Screen.depth(): Int = when (this) {
     Screen.Settings, is Screen.System, is Screen.Test, is Screen.Slip -> 1
     is Screen.Browser -> 2
     is Screen.Review -> 3
+    Screen.Summary, Screen.Search, is Screen.Profile -> 1
+    is Screen.Marker, is Screen.Compare -> 2
 }
 
 @Composable
@@ -212,6 +219,11 @@ fun App() {
                 is Screen.Slip -> SlipScreen(s.login, s.slipId)
                 is Screen.Browser -> Box(Modifier.fillMaxSize())
                 is Screen.Review -> ReviewScreen(s.draft)
+                Screen.Summary -> SummaryScreen()
+                Screen.Search -> SearchScreen()
+                is Screen.Marker -> MarkerScreen(s.id)
+                is Screen.Compare -> CompareScreen(s.a, s.b)
+                is Screen.Profile -> ProfileScreen(s.id)
             }
         }
 

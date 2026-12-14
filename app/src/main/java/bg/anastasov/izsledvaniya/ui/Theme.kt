@@ -114,6 +114,18 @@ object Ico {
     const val WAVE = "M3 12c2-5 4-5 6 0s4 5 6 0 4-5 6 0"
     const val DIAMOND = "M12 3l7 7-7 11-7-11zM5 10h14"
     const val DOTS = "M6 12h.01M12 12h.01M18 12h.01"
+    const val STAR = "M12 3.5l2.6 5.3 5.9 0.9-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-0.9z"
+    const val SEARCH = "M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0 -13zM15.5 15.5L20 20"
+    const val BELL = "M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0"
+    const val NOTE = "M5 4h14v11l-5 5H5zM14 20v-5h5M8 9h8M8 12.5h5"
+    const val COMPARE = "M8 4v16M16 4v16M4 8l4-4 4 4M12 16l4 4 4-4"
+    const val USER = "M12 4a4 4 0 1 1 0 8 4 4 0 0 1 0 -8zM4.5 20.5c0-4 3.4-6.5 7.5-6.5s7.5 2.5 7.5 6.5"
+    const val SHARE = "M12 15V3.5M7.5 8L12 3.5 16.5 8M5 12.5V20h14v-7.5"
+    const val UPLOAD = "M12 4v11M7.5 8.5L12 4l4.5 4.5M5 20h14"
+    const val SUMMARY = "M4 5h16M4 10h10M4 15h16M4 20h7"
+    const val TARGET = "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0 -18zM12 7.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0 -9zM12 11.5a0.5 0.5 0 1 1 0 1 0.5 0.5 0 0 1 0 -1z"
+    const val UP = "M12 19V5M6 11l6-6 6 6"
+    const val DOWNARROW = "M12 5v14M6 13l6 6 6-6"
 
     fun forSys(icon: String) = when (icon) {
         "heart" -> HEART; "drop" -> DROP; "sun" -> SUN; "liver" -> LIVER; "kidney" -> KIDNEY
@@ -124,11 +136,12 @@ object Ico {
 private val pathCache = HashMap<String, androidx.compose.ui.graphics.Path>()
 
 @Composable
-fun Icon(d: String, color: Color, size: Dp = 22.dp, stroke: Float = 2f, modifier: Modifier = Modifier) {
+fun Icon(d: String, color: Color, size: Dp = 22.dp, stroke: Float = 2f, modifier: Modifier = Modifier, fill: Boolean = false) {
     val path = remember(d) { pathCache.getOrPut(d) { PathParser().parsePathString(d).toPath() } }
     Canvas(modifier.size(size)) {
         val k = this.size.minDimension / 24f
         scale(k, k, pivot = androidx.compose.ui.geometry.Offset.Zero) {
+            if (fill) drawPath(path, color)
             drawPath(path, color, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
     }

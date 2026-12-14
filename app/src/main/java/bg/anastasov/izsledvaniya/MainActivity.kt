@@ -21,6 +21,7 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         Store.init(this)
+        runCatching { bg.anastasov.izsledvaniya.data.Reminders.schedule(this) }
         handle(intent)
         setContent { App() }
     }

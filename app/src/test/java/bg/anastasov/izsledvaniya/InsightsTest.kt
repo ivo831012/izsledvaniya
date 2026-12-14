@@ -1,0 +1,29 @@
+package bg.anastasov.izsledvaniya
+
+import bg.anastasov.izsledvaniya.data.Advice
+import bg.anastasov.izsledvaniya.data.Insights
+import bg.anastasov.izsledvaniya.data.Reading
+import bg.anastasov.izsledvaniya.data.Status
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class InsightsTest {
+    private fun r(v: Double, lo: Double?, hi: Double?) = Reading("x", v, "", lo, hi, "")
+
+    @Test
+    fun distanceIsZeroInsideAndGrowsOutside() {
+        assertEquals(0.0, Insights.distance(r(5.0, 4.0, 6.0)), 1e-9)
+        assertEquals(0.5, Insights.distance(r(7.0, 4.0, 6.0)), 1e-9)
+        assertEquals(1.0, Insights.distance(r(2.0, 4.0, 6.0)), 1e-9)
+        assertTrue(Insights.distance(r(6.0, null, 5.0)) > 0)
+    }
+
+    @Test
+    fun tipsOnlyWhenOutOfRange() {
+        assertTrue(Advice.tips("vitd", Status.LOW).isNotEmpty())
+        assertTrue(Advice.tips("vitd", Status.OK).isEmpty())
+        assertEquals(3, Advice.recheckMonths("vitd", Status.LOW))
+        assertEquals(12, Advice.recheckMonths("ldl", Status.OK))
+    }
+}
