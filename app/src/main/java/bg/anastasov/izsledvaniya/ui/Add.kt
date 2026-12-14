@@ -212,6 +212,7 @@ fun BrowserScreen(lab: String, user: String, pass: String, slipId: String?, star
     var title by remember { mutableStateOf(lab) }
     var progress by remember { mutableStateOf(0) }
     var noForm by remember { mutableStateOf(false) }
+    val errors = remember { mutableStateListOf<String>() }
     var diag by remember { mutableStateOf<String?>(null) }
     fun diagnose() {
         web?.evaluateJavascript(
@@ -220,7 +221,6 @@ fun BrowserScreen(lab: String, user: String, pass: String, slipId: String?, star
             "var h=document.body?document.body.innerHTML.length:0;return 'полета '+i+' · текст '+t+' · html '+h+(f?' · рамки '+f:'');})()"
         ) { r -> diag = r.trim('"') + "\n" + (web?.url ?: "") + (if (errors.isEmpty()) "\nбез грешки" else "\n" + errors.joinToString("\n")) }
     }
-    val errors = remember { mutableStateListOf<String>() }
 
     fun openOutside() {
         val url = web?.url ?: Labs.portal(lab)
