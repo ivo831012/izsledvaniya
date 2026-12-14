@@ -121,10 +121,10 @@ fun RangeCard(r: Reading, modifier: Modifier = Modifier, onClick: (() -> Unit)? 
     ) {
         Row(verticalAlignment = Alignment.Bottom) {
             T(Markers.nameOf(r.markerId), 16.sp, 700, C.ink, Modifier.weight(1f), maxLines = 1)
-            T(fmt(r.value), 20.sp, 900, col)
-            T(" " + r.unit, 12.sp, 500, C.muted, Modifier.padding(bottom = 2.dp))
+            T(r.text ?: fmt(r.value), 20.sp, 900, col)
+            if (r.unit.isNotEmpty()) T(" " + r.unit, 12.sp, 500, C.muted, Modifier.padding(bottom = 2.dp))
         }
-        RangeBar(r, col, Modifier.padding(top = 10.dp))
+        if (r.lo != null || r.hi != null) RangeBar(r, col, Modifier.padding(top = 10.dp))
         Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
             T(r.lo?.let { fmt(it) } ?: "", 12.sp, 500, C.muted)
             T(statusWord(st), 12.sp, 500, C.muted, Modifier.weight(1f), align = androidx.compose.ui.text.style.TextAlign.Center)

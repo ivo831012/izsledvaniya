@@ -75,8 +75,20 @@ object Reader {
         try {
             if (!api.init(tessDir(ctx).absolutePath, "bul+eng")) return@withContext ""
             api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_AUTO)
-            api.setImage(bmp)
-            api.getUTF8Text().orEmpty()
+            fun read(b: Bitmap): String { api.setImage(b); return api.getUTF8Text().orEmpty() }
+            var best = read(bmp)
+            var score = Parser.parse(best).readings.size
+            // A sheet photographed sideways reads as nonsense: turn it and try again, keep the best.
+            if (score < 6) {
+                for (deg in listOf(90f, 270f, 180f)) {
+                    val m = Matrix().apply { postRotate(deg) }
+                    val t = read(Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true))
+                    val sc = Parser.parse(t).readings.size
+                    if (sc > score) { best = t; score = sc }
+                    if (score >= 10) break
+                }
+            }
+            best
         } finally {
             api.recycle()
         }

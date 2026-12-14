@@ -24,7 +24,9 @@ data class Reading(
     val unit: String,
     val lo: Double?,
     val hi: Double?,
-    val raw: String
+    val raw: String,
+    /** A word result ("отрицателен", "++", "10-12") when the lab did not write a plain number. */
+    val text: String? = null
 )
 
 class ParsedSheet(val readings: List<Reading>, val date: String?, val lab: String?)
@@ -32,10 +34,12 @@ class ParsedSheet(val readings: List<Reading>, val date: String?, val lab: Strin
 /** Reads marker values out of the plain text of a lab sheet (from a page, a PDF or OCR). */
 object Parser {
     private const val NUM = "\\d+(?:[.,]\\d+)?"
-    private val valueRe = Regex("([<>≤≥]?)\\s*($NUM)")
+    // A value is a number standing on its own, not the "12" in "B12" or the "4" in "fT4".
+    private val valueRe = Regex("([<>≤≥]?)\\s*(?<![\\p{L}\\d.,^])($NUM)(?![\\p{L}\\d^])")
     private val rangeRe = Regex("($NUM)\\s*[-–—÷]\\s*($NUM)")
-    private val upToRe = Regex("(?:<|≤|до)\\s*($NUM)")
-    private val fromRe = Regex("(?:>|≥|над)\\s*($NUM)")
+    // Text is normalized, so "до" reads "дo" and "над" reads "haд".
+    private val upToRe = Regex("(?:<=|≤|<|д[оo]|up to)\\s*($NUM)")
+    private val fromRe = Regex("(?:>=|≥|>|[нh][аa]д)\\s*($NUM)")
     private val unitRe = Regex("^\\s*([a-zA-Zµμ/%*^0-9.ⁿ\\u0400-\\u04FF]{1,14}(?:/[a-zA-Zµμ0-9.\\u0400-\\u04FF]{1,8})?)")
     private val dateRe = Regex("\\b(\\d{1,2})[./-](\\d{1,2})[./-](20\\d{2})\\b")
     private val skip = listOf("директен", "индиректен", "свързан", "несвързан", "direct")
@@ -45,7 +49,8 @@ object Parser {
         return when {
             "цибалаб" in t || "cibalab" in t -> "Цибалаб"
             "рамус" in t || "ramus" in t -> "Рамус"
-            "неоклиник" in t || "neoclinic" in t -> "Неоклиник"
+            "неоклиник" in t || "neoclinic" in t || "neo clinic" in t -> "Неоклиник"
+            "щерев" in t || "shterev" in t -> "Д-р Щерев"
             "синево" in t || "synevo" in t -> "Синево"
             "бодимед" in t || "bodimed" in t -> "Бодимед"
             "лина" in t && "лаб" in t -> "ЛинаЛаб"
@@ -78,19 +83,33 @@ object Parser {
 
     private fun isWordChar(c: Char) = c.isLetterOrDigit()
 
-    /** Finds the longest known alias in a normalized line, honouring word edges. */
-    fun findMarker(nline: String): Pair<Marker, Int>? {
-        for ((alias, m) in Markers.aliasIndex) {
+    private val compactCache = HashMap<List<Pair<String, Marker>>, List<Pair<String, Marker>>>()
+    private fun compactIndex(index: List<Pair<String, Marker>>) = compactCache.getOrPut(index) {
+        index.map { (a, m) -> a.replace(" ", "") to m }.sortedByDescending { it.first.length }
+    }
+
+    /**
+     * Finds the longest known alias in a normalized line. Spaces are ignored, because PDFs from some labs
+     * break words apart ("Левкоц ити", "С ред ен обем"). Returns the marker and where its name ends in the line.
+     */
+    fun findMarker(nline: String, index: List<Pair<String, Marker>> = Markers.aliasIndex): Pair<Marker, Int>? {
+        val sb = StringBuilder(nline.length); val map = ArrayList<Int>(nline.length)
+        nline.forEachIndexed { i, ch -> if (ch != ' ') { sb.append(ch); map += i } }
+        val c = sb.toString()
+        for ((alias, m) in compactIndex(index)) {
+            if (alias.isEmpty()) continue
             var from = 0
             while (true) {
-                val i = nline.indexOf(alias, from)
+                val i = c.indexOf(alias, from)
                 if (i < 0) break
-                val end = i + alias.length
-                val okStart = i == 0 || !isWordChar(nline[i - 1])
-                val okEnd = end >= nline.length || !isWordChar(alias.last()) || !isWordChar(nline[end])
+                val e = i + alias.length
+                // Word edges are checked in the real line, where the spaces still are.
+                val s0 = map[i]; val e0 = map[e - 1] + 1
+                val okStart = s0 == 0 || !nline[s0 - 1].isLetter()
+                val okEnd = e0 >= nline.length || !nline[e0].isLetter() || !alias.last().isLetter()
                 if (okStart && okEnd) {
-                    if (m.id == "bil" && skip.any { Text.norm(it) in nline }) return null
-                    return m to end
+                    if (m.id == "bil" && skip.any { Text.norm(it).replace(" ", "") in c }) return null
+                    return m to e0
                 }
                 from = i + 1
             }
@@ -98,52 +117,177 @@ object Parser {
         return null
     }
 
+    private val urineWords = listOf("урин", "urine", "седимент", "sediment")
+    private val otherSections = listOf("хематолог", "hematolog", "haematolog", "биохим", "biochem", "хормон", "метаболит", "metabolit",
+        "вирусолог", "virolog", "витамини", "имунолог", "серолог", "коагулац")
+
     fun parse(text: String): ParsedSheet {
-        val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        // "20.10^6" on sperm sheets means "20 million": keep the 20.
+        val clean = text.replace(Regex("(\\d+)[.,]10\\^\\d+"), "$1")
+        val lines = clean.lines().map { it.trim() }.filter { it.isNotEmpty() }
         val found = LinkedHashMap<String, Reading>()
+        val sperm = lines.any { "спермограм" in it.lowercase().replace(" ", "") }
+        var urine = false
+        val used = HashSet<Int>()
         for ((idx, line) in lines.withIndex()) {
             val n = Text.norm(line)
-            val (marker, end) = findMarker(n) ?: continue
-            if (found.containsKey(marker.id)) continue
+            val low = line.lowercase().replace(" ", "")
+            if (sperm) {
+                val hit = findMarker(n, Markers.spermIndex)
+                if (hit != null) {
+                    val (m, end) = hit
+                    if (!found.containsKey(m.id)) readRest(m, n.substring(end), line)?.let { found[m.id] = fixRef(m, it); used += idx }
+                    continue
+                }
+            }
+            // Section headers switch the meaning of words like "глюкоза" and "левкоцити".
+            val uHit = findMarker(n, Markers.urineIndex)
+            if (urineWords.any { it in low } && (uHit == null || uHit.first.id == "u_sed" && !hasValue(n.substring(uHit.second)))) { urine = true; continue }
+            if (otherSections.any { it in low } && findMarker(n) == null) { urine = false; continue }
+            if (urine && uHit != null) {
+                val (m, end) = uHit
+                if (found.containsKey(m.id)) continue
+                var rest = n.substring(end)
+                var k = idx + 1
+                while (!hasValue(rest) && k < lines.size && k <= idx + 2) {
+                    val next = Text.norm(lines[k]); if (findMarker(next, Markers.urineIndex) != null) break
+                    rest += " " + next; k++
+                }
+                readUrine(m, rest, line)?.let { found[m.id] = it; used += idx }
+                continue
+            }
+            var (marker0, end) = findMarker(n) ?: continue
+            // "Средна концентрация на хемоглобин" starts both MCH and MCHC; the code on the next line decides.
+            if (marker0.id == "mch" || marker0.id == "mchc") {
+                val both = (n + " " + (lines.getOrNull(idx + 1)?.let { Text.norm(it) } ?: "")).replace(" ", "")
+                if ("mchc" in both) marker0 = Markers.byId["mchc"]!! else if ("mch" in both) marker0 = Markers.byId["mch"]!!
+            }
             // The rest of the line after the name; values sometimes sit on the next line or two.
             var rest = n.substring(end)
             var k = idx + 1
             while (valueRe.find(rest) == null && k < lines.size && k <= idx + 2) {
                 val next = Text.norm(lines[k])
-                if (findMarker(next) != null) break
+                val nm = findMarker(next)
+                if (nm != null && found.containsKey(nm.first.id).not()) break
                 rest += " " + next; k++
             }
-            val r = readRest(marker, rest, line) ?: continue
-            found[marker.id] = r
+            var r = readRest(marker0, rest, line) ?: continue
+            if (r.lo == null && r.hi == null) {
+                var extra = ""
+                var j = k
+                while (j < lines.size && j <= k + 1) {
+                    val nx = Text.norm(lines[j])
+                    if (findMarker(nx) != null) break
+                    extra += " " + nx
+                    if ("референт" in lines[j].lowercase() || rangeRe.containsMatchIn(nx)) {
+                        readRest(marker0, rest + " " + extra, line)?.let { if (it.lo != null || it.hi != null) r = it }
+                        break
+                    }
+                    j++
+                }
+            }
+            var marker = marker0
+            // Percent or count? "NEU #", "abs count", "-бр." mean the count.
+            Markers.diffAbs[marker.id]?.let { absId ->
+                val tail = (n.substring(end) + " " + rest).lowercase()
+                val isPct = "%" in n || r.unit == "%"
+                val isAbs = !isPct && ("#" in tail || "abs" in tail || "бp" in tail || r.unit.equals("G/L", true) || r.unit.contains("10^9"))
+                if (isAbs) { marker = Markers.byId[absId]!!; r = r.copy(markerId = absId, unit = "G/L") }
+            }
+            if (found.containsKey(marker.id)) continue
+            found[marker.id] = r; used += idx
         }
         // Anything else that looks like "name  value  unit  low - high" is kept under the lab's own name.
-        for (line in lines) {
+        for ((idx, line) in lines.withIndex()) {
+            if (idx in used) continue
             val n = Text.norm(line)
-            if (findMarker(n) != null) continue
+            if (findMarker(n) != null || findMarker(n, Markers.urineIndex) != null) continue
             readUnknown(line)?.let { r -> if (!found.containsKey(r.markerId)) found[r.markerId] = r }
         }
-        return ParsedSheet(found.values.toList(), detectDate(text), detectLab(text))
+        return ParsedSheet(found.values.toList(), detectDate(clean), detectLab(clean))
+    }
+
+    private fun fixRef(m: Marker, r: Reading): Reading =
+        if (m.refLo != null || m.refHi != null) r.copy(lo = m.refLo, hi = m.refHi) else r
+
+    // Qualitative urine results, written after normalizing (so in look-alike Latin).
+    private val okWords = listOf("(-) negative", "(-)negative", "negative", "neg", "отрицателен", "normal", "нормален", "неувеличен",
+        "none", "не се откриват", "not detected", "ед. ерит", "единични").map { Text.norm(it) }
+    private val badWords = listOf("positive", "pos", "положителен", "увеличен").map { Text.norm(it) }
+    private val urineNum = Regex("(?<![\\p{L}\\d.,])(\\+{0,4}\\d+(?:[.,]\\d+)?(?:\\s*-\\s*\\d+(?:[.,]\\d+)?)?|\\+{1,4}(?!\\)))(?![\\p{L}\\d])")
+
+    private fun hasValue(rest: String): Boolean =
+        urineNum.containsMatchIn(rest) || okWords.any { it in rest } || badWords.any { it in rest }
+
+    /** Urine values are often words: "neg", "(-) negative", "неувеличен", "++", or a range like "10-12". */
+    private fun readUrine(m: Marker, restIn: String, raw: String): Reading? {
+        // Drop the English name and "(spot urine)": keep what follows the first word that is a value.
+        val rest = restIn.replace(Regex("д\\s+[оo](?=\\s*\\d)"), "дo").replace(Regex("\\(spot urine\\)|spot urine|\\burine\\b"), " ")
+        var bestPos = Int.MAX_VALUE; var text: String? = null; var value = 0.0; var endPos = 0
+        for (w in okWords + badWords) {
+            val i = rest.indexOf(w)
+            if (i in 0 until bestPos && (i == 0 || !rest[i - 1].isLetter())) {
+                bestPos = i; endPos = i + w.length
+                text = when {
+                    w in badWords -> "положителен"
+                    w.contains("ед") || w.contains("единич") -> "единични"
+                    w.contains("none") || w.contains("не") && w.contains("откр") || w.contains("detected") -> "не се откриват"
+                    w.contains("norm") || w.contains("увелич") || w.contains("hopm") || w.contains("heyb") -> "в норма"
+                    else -> "отрицателен"
+                }
+                value = if (w in badWords) 1.0 else 0.0
+            }
+        }
+        urineNum.find(rest)?.let { nm ->
+            if (nm.range.first < bestPos) {
+                bestPos = nm.range.first; endPos = nm.range.last + 1
+                val t = nm.groupValues[1].replace(" ", "")
+                val nums = Regex("\\d+(?:[.,]\\d+)?").findAll(t).mapNotNull { Text.num(it.value) }.toList()
+                value = nums.maxOrNull() ?: 0.0
+                text = if (t.startsWith("+") || t.contains("-")) t else null
+                if (t.all { it == '+' }) { value = t.length.toDouble(); text = t }
+            }
+        }
+        if (bestPos == Int.MAX_VALUE) return null
+        val after = rest.substring(endPos)
+        var lo: Double? = null; var hi: Double? = null
+        // The reference column: "4.5-8.0", "до 3 на поле", "<4/поле".
+        val rr = rangeRe.find(after); val up = upToRe.find(after); val fr = fromRe.find(after)
+        val first = listOfNotNull(rr, up, fr).minByOrNull { it.range.first }
+        when (first) {
+            null -> {}
+            rr -> { lo = Text.num(rr!!.groupValues[1]); hi = Text.num(rr.groupValues[2]) }
+            up -> hi = Text.num(up!!.groupValues[1])
+            fr -> lo = Text.num(fr!!.groupValues[1])
+        }
+        if (text != null && text!!.first().isLetter()) { lo = null; hi = null }
+        if (text != null && text!!.startsWith("+")) { lo = null; hi = null }
+        return Reading(m.id, value, "", lo, hi, raw, text)
     }
 
     private fun readRest(marker: Marker, restIn: String, raw: String): Reading? {
         // Drop a leading flag such as "(h)" or "*" that some labs put before the value.
-        val rest = restIn.replace(Regex("\\(?25[- ]?\\(?oh\\)?\\)?"), " ")
+        val rest = restIn.replace(Regex("д\\s+[оo](?=\\s*\\d)"), "дo").replace(Regex("\\(?25[- ]?\\(?oh\\)?\\)?"), " ")
             .replace(Regex("^[\\s:*()hl↑↓!]+(?=[<>≤≥\\d])"), "")
         val vm = valueRe.find(rest) ?: return null
         val value = Text.num(vm.groupValues[2]) ?: return null
         // Skip a high/low flag written after the value ("11,2 H G/L").
         val after = rest.substring(vm.range.last + 1).replace(Regex("^\\s*(?:\\(?[hlb]\\)?|[*↑↓!]+)(?=\\s)"), "")
         var unit = unitRe.find(after)?.groupValues?.get(1)?.trim().orEmpty()
-        if (unit.isNotEmpty() && unit.first().isDigit()) unit = ""
-        val afterUnit = if (unit.isEmpty()) after else after.substringAfter(unit)
+        if (unit.startsWith("10^") || unit.startsWith("x10^")) unit = if ("12" in unit.take(6)) "T/L" else "G/L"
+        else if (unit.isNotEmpty() && unit.first().isDigit()) unit = ""
+        val afterUnit = if (unit.isEmpty()) after else after.substringAfter(unit.lowercase(), after.substringAfter("/l", after))
         var lo: Double? = null; var hi: Double? = null
-        val rr = rangeRe.find(afterUnit)
-        if (rr != null) {
-            lo = Text.num(rr.groupValues[1]); hi = Text.num(rr.groupValues[2])
-            if (lo != null && hi != null && lo > hi) { val t = lo; lo = hi; hi = t }
-        } else {
-            upToRe.find(afterUnit)?.let { hi = Text.num(it.groupValues[1]) }
-            fromRe.find(afterUnit)?.let { lo = Text.num(it.groupValues[1]) }
+        // Several norms can follow ("до 6.0; регулиран диабет 6 - 7"): the first one written is the norm.
+        val rr = rangeRe.find(afterUnit); val up = upToRe.find(afterUnit); val fr = fromRe.find(afterUnit)
+        when (listOfNotNull(rr, up, fr).minByOrNull { it.range.first }) {
+            null -> {}
+            rr -> {
+                lo = Text.num(rr!!.groupValues[1]); hi = Text.num(rr.groupValues[2])
+                if (lo != null && hi != null && lo > hi) { val t = lo; lo = hi; hi = t }
+            }
+            up -> hi = Text.num(up!!.groupValues[1])
+            fr -> lo = Text.num(fr!!.groupValues[1])
         }
         // Case is lost in normalizing: "G/l" (cells) and "g/l" (grams) look the same, so trust the marker's own unit.
         val u = if (unit.equals(marker.unit, ignoreCase = true)) marker.unit else prettyUnit(unit).ifEmpty { marker.unit }

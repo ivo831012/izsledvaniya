@@ -2,6 +2,8 @@ package bg.anastasov.izsledvaniya
 
 import bg.anastasov.izsledvaniya.data.Parser
 import bg.anastasov.izsledvaniya.data.SlipReader
+import bg.anastasov.izsledvaniya.data.Status
+import bg.anastasov.izsledvaniya.data.status
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -147,5 +149,133 @@ class ParserTest {
         assertEquals(35.0, b6.lo!!, 1e-9)
         assertEquals(110.0, b6.hi!!, 1e-9)
         assertEquals(6, by.size)
+    }
+
+    // The values below are made up; only the layout comes from real sheets.
+    @Test fun pdfWithBrokenWordsUrineAndLipids() {
+        val t = """
+            Дата на взимане на пробата: 17.06.2025
+            Хематология/ Haematology
+            С корост на утаяване на Blood 7 mm/h <15
+            еритроц итите=С У Е/ESR
+              Левкоц ити/WBC abs count Blood 5.5 G/l 3.9 - 10.2
+              Неутрофилни гранулоц ити/NEU % Blood 60 % 42 - 77 MAPSS
+              Неутрофилни гранулоц ити/NEU abs Blood 3.3 G/l 1.5 - 7.7 MAPSS
+              count
+              С ред ен обем на ед ин еритроц ит/MC V Blood 90 fl 80 - 99
+              С ред на конц ентрац ия на хемоглобин Blood 30.1 pg 27 - 33.5
+              в ед ин еритроц ит/MC H
+              С ред на конц ентрац ия на хемоглобин Blood 330 g/l 315 - 360
+              в еритроц итите/MC HC
+            У ринен анализ/Urine analysis
+              pH (spot urine) Urine 6.0 4.5-8.0 Dry chem
+              Белтъ к/Protein (spot urine) (-)negative (-) negative
+              Глюкоза/Glucose (spot urine) Urine (-)negative (-) negative
+              Кръ в/Blood urine Urine (+) positive (-)negative
+            У ринен сед имент/Urine sediment
+              Еритроц ити/Erythrocytes Urine 3-4 д о 1 на поле
+              Левкоц ити/Leucocytes Urine 0 <4/FOV
+            Биохимия/Biochemistry
+            Глюкоза/Glucose Serum 5.0 mmol/l 3.5 - 5.6 Enzymati
+              Total cholеsterol Serum H 6.10 mmol/l <5.18 Enzymati
+              HDL-cholesterol Serum L 1.20 mmol/l >=1.55
+              LDL-cholesterol Serum H 3.90 mmol/l < 3.60; препоръ чани
+        """.trimIndent()
+        val by = Parser.parse(t).readings.associateBy { it.markerId }
+        assertEquals(7.0, by["esr"]!!.value, 1e-9)
+        assertEquals(5.5, by["wbc"]!!.value, 1e-9)
+        assertEquals(60.0, by["neu"]!!.value, 1e-9)
+        assertEquals(3.3, by["neu_a"]!!.value, 1e-9)
+        assertEquals(90.0, by["mcv"]!!.value, 1e-9)
+        assertEquals(30.1, by["mch"]!!.value, 1e-9)
+        assertEquals(330.0, by["mchc"]!!.value, 1e-9)
+        assertEquals(6.0, by["u_ph"]!!.value, 1e-9)
+        assertEquals("отрицателен", by["u_pro"]!!.text)
+        assertEquals("отрицателен", by["u_glu"]!!.text)
+        assertEquals("положителен", by["u_bld"]!!.text)
+        assertEquals("3-4", by["u_ery"]!!.text)
+        assertEquals(1.0, by["u_ery"]!!.hi!!, 1e-9)
+        assertEquals(Status.HIGH, by["u_ery"]!!.status())
+        assertEquals(0.0, by["u_leu"]!!.value, 1e-9)
+        assertEquals(5.0, by["glu"]!!.value, 1e-9)
+        assertEquals(6.1, by["chol"]!!.value, 1e-9)
+        assertEquals(5.18, by["chol"]!!.hi!!, 1e-9)
+        assertEquals(1.55, by["hdl"]!!.lo!!, 1e-9)
+        assertEquals(3.6, by["ldl"]!!.hi!!, 1e-9)
+    }
+
+    @Test fun referenceOnItsOwnLine() {
+        val t = """
+            Хематология/ Haematology
+               Неутрофилни левкоцити-%/ NEU%
+                                       57.0 %
+             Референтни стойности: 39.30 - 73.70
+               Неутрофилни левкоцити-бр./ NEU
+                                       3.1 G/L
+             Референтни стойности: 1.37 - 7.74
+               СУЕ/ERS
+                                       9 mm/h
+             Референтни стойности: < 25
+        """.trimIndent()
+        val by = Parser.parse(t).readings.associateBy { it.markerId }
+        assertEquals(57.0, by["neu"]!!.value, 1e-9)
+        assertEquals(39.3, by["neu"]!!.lo!!, 1e-9)
+        assertEquals(3.1, by["neu_a"]!!.value, 1e-9)
+        assertEquals(7.74, by["neu_a"]!!.hi!!, 1e-9)
+        assertEquals(25.0, by["esr"]!!.hi!!, 1e-9)
+    }
+
+    @Test fun normsInWordsAndB12OnTwoLines() {
+        val t = """
+            Глюкоза/Glucose 5.2 mmol/l 4.1 - 5.9
+            Гликиран хемоглобин A1C/Glicated 5.1 % до 6.0; регулиран
+            hemoglobin диабет 6 - 7;
+            Insulin 8.1 mU/l до 28,4
+            СУЕ/ESR 10 mm/h до 20
+            Витамин B12/Vitamin
+            B12=Cobalamin 300 pg/ml 187 - 883
+            Неутрофили/ NEU # 3.0 10^9/l 2.0 - 7.0
+            Неутрофили/ NEU % 60 % 50 - 72
+        """.trimIndent()
+        val by = Parser.parse(t).readings.associateBy { it.markerId }
+        assertEquals(5.1, by["hba1c"]!!.value, 1e-9)
+        assertEquals(6.0, by["hba1c"]!!.hi!!, 1e-9)
+        assertNull(by["hba1c"]!!.lo)
+        assertEquals(28.4, by["ins"]!!.hi!!, 1e-9)
+        assertEquals(20.0, by["esr"]!!.hi!!, 1e-9)
+        assertEquals(300.0, by["b12"]!!.value, 1e-9)
+        assertEquals(3.0, by["neu_a"]!!.value, 1e-9)
+        assertEquals("G/L", by["neu_a"]!!.unit)
+        assertEquals(60.0, by["neu"]!!.value, 1e-9)
+    }
+
+    @Test fun spermogram() {
+        val t = """
+            Спермограма с оценка на морфология
+            Дата: 02.02.2020 г.
+            Дата на раждане: 01.01.1980 г.
+            pH 7.2 - 8.0 (7.2 - 8.0)
+            Вискозитет 0 (0)
+            Обем (мл) 3.0 (2.0-6.0ml)
+            Обща концентрация на сперматозоиди (млн / 1мл) 80.5 (≥ 20.10^6/ml)
+            Нормокинетични сперматозоиди (А + В) 40 % (≥ 50%)
+            Акинетични сперматозоиди (%) 30 %
+            ≤ 4% - под
+            Нормални (%) 6%
+            Тератозооспермичен индекс 1.40 (<1.6)
+        """.trimIndent()
+        val p = Parser.parse(t)
+        val by = p.readings.associateBy { it.markerId }
+        assertEquals("2020-02-02", p.date)
+        assertEquals(3.0, by["s_vol"]!!.value, 1e-9)
+        assertEquals(80.5, by["s_conc"]!!.value, 1e-9)
+        assertEquals(20.0, by["s_conc"]!!.lo!!, 1e-9)
+        assertEquals(40.0, by["s_prog"]!!.value, 1e-9)
+        assertEquals(50.0, by["s_prog"]!!.lo!!, 1e-9)
+        assertEquals(30.0, by["s_akin"]!!.value, 1e-9)
+        assertEquals(6.0, by["s_morph"]!!.value, 1e-9)
+        assertEquals(5.0, by["s_morph"]!!.lo!!, 1e-9)
+        assertEquals(1.6, by["s_tzi"]!!.hi!!, 1e-9)
+        assertEquals(0.0, by["s_visc"]!!.value, 1e-9)
     }
 }

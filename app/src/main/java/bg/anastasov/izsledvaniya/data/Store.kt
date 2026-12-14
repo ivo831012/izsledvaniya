@@ -27,6 +27,11 @@ data class Slip(val id: String, val profileId: String, val lab: String, val user
 enum class Status { LOW, OK, HIGH, UNKNOWN }
 
 fun Reading.status(): Status = when {
+    text != null && lo == null && hi == null -> when {
+        text.startsWith("+") || text == "положителен" -> Status.HIGH
+        text in listOf("отрицателен", "в норма", "не се откриват", "единични") -> Status.OK
+        else -> Status.UNKNOWN
+    }
     lo == null && hi == null -> Status.UNKNOWN
     lo != null && value < lo -> Status.LOW
     hi != null && value > hi -> Status.HIGH
@@ -92,7 +97,8 @@ object Store {
                     val readings = (0 until rs.length()).map { j ->
                         val r = rs.getJSONObject(j)
                         Reading(r.getString("m"), r.getDouble("v"), r.optString("u"),
-                            if (r.has("lo")) r.getDouble("lo") else null, if (r.has("hi")) r.getDouble("hi") else null, r.optString("raw"))
+                            if (r.has("lo")) r.getDouble("lo") else null, if (r.has("hi")) r.getDouble("hi") else null, r.optString("raw"),
+                            if (r.has("t")) r.getString("t") else null)
                     }
                     tests += LabTest(t.getString("id"), t.getString("p"), t.getString("date"), t.getString("lab"), t.optString("src"), readings, t.optLong("added"))
                 }
@@ -117,7 +123,7 @@ object Store {
                     .put("r", JSONArray().apply {
                         t.readings.forEach { r ->
                             put(JSONObject().put("m", r.markerId).put("v", r.value).put("u", r.unit).put("raw", r.raw).apply {
-                                r.lo?.let { put("lo", it) }; r.hi?.let { put("hi", it) }
+                                r.lo?.let { put("lo", it) }; r.hi?.let { put("hi", it) }; r.text?.let { put("t", it) }
                             })
                         }
                     }))

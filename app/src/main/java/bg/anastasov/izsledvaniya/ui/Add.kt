@@ -375,14 +375,26 @@ fun BrowserScreen(lab: String, user: String, pass: String, slipId: String?, star
     }
 }
 
-private class Row4(val markerId: String, value: String, val unit: String, val lo: Double?, val hi: Double?, val raw: String) {
-    var value by mutableStateOf(value)
+private class Row4(val markerId: String, val orig: bg.anastasov.izsledvaniya.data.Reading) {
+    val unit = orig.unit; val lo = orig.lo; val hi = orig.hi
+    var value by mutableStateOf(orig.text ?: fmt(orig.value))
+
+    /** The reading as edited: a changed number is a number; word results stay words. */
+    fun toReading(): bg.anastasov.izsledvaniya.data.Reading? {
+        if (orig.text != null && value == orig.text) return orig
+        val v = value.replace(',', '.').trim().toDoubleOrNull()
+        return when {
+            v != null -> orig.copy(value = v, text = null)
+            orig.text != null && value.isNotBlank() -> orig.copy(text = value.trim())
+            else -> null
+        }
+    }
 }
 
 /** What was read, before it is saved: the user can fix a value or drop a wrong line. */
 @Composable
 fun ReviewScreen(d: Draft) {
-    val rows = remember(d) { mutableStateListOf<Row4>().apply { d.readings.forEach { add(Row4(it.markerId, fmt(it.value), it.unit, it.lo, it.hi, it.raw)) } } }
+    val rows = remember(d) { mutableStateListOf<Row4>().apply { d.readings.forEach { add(Row4(it.markerId, it)) } } }
     // The date comes from the result itself (sample date), never from the photo or today.
     var date by remember(d) { mutableStateOf(d.date?.let { dateBg(it) } ?: "") }
     var lab by remember(d) { mutableStateOf(d.lab) }
@@ -392,7 +404,7 @@ fun ReviewScreen(d: Draft) {
         val p = Ui.pageAdd ?: return@LaunchedEffect
         Ui.pageAdd = null
         var n = 0
-        p.readings.forEach { r -> if (rows.none { it.markerId == r.markerId }) { rows.add(Row4(r.markerId, fmt(r.value), r.unit, r.lo, r.hi, r.raw)); n++ } }
+        p.readings.forEach { r -> if (rows.none { it.markerId == r.markerId }) { rows.add(Row4(r.markerId, r)); n++ } }
         if (date.isBlank()) p.date?.let { date = dateBg(it) }
         if (lab == null) lab = p.lab
         Ui.toast = if (n == 0) "Тези показатели вече ги имаше" else "Добавих още $n показателя"
@@ -430,10 +442,7 @@ fun ReviewScreen(d: Draft) {
         }
         val parsedDate = parseDate(date)
         BigButton("Запази ${rows.size} показателя", Ico.CHECK, onClick = {
-            val readings = rows.mapNotNull { r ->
-                val v = r.value.replace(',', '.').toDoubleOrNull() ?: return@mapNotNull null
-                bg.anastasov.izsledvaniya.data.Reading(r.markerId, v, r.unit, r.lo, r.hi, r.raw)
-            }
+            val readings = rows.mapNotNull { it.toReading() }
             val t = LabTest(Store.id(), pid, parsedDate ?: LocalDate.now().toString(), lab ?: "Друга", d.source, readings, System.currentTimeMillis())
             Store.addTest(t)
             d.slipId?.let { sid -> Store.slips.firstOrNull { it.id == sid }?.let { Store.addSlip(it.copy(testId = t.id, profileId = pid)) } }
@@ -453,8 +462,7 @@ fun parseDate(s: String): String? {
 
 @Composable
 private fun ReviewRow(r: Row4, modifier: Modifier, onDelete: () -> Unit) {
-    val v = r.value.replace(',', '.').toDoubleOrNull()
-    val st = v?.let { bg.anastasov.izsledvaniya.data.Reading(r.markerId, it, r.unit, r.lo, r.hi, "").status() } ?: Status.UNKNOWN
+    val st = r.toReading()?.status() ?: Status.UNKNOWN
     val bad = st == Status.LOW || st == Status.HIGH
     val shape = RoundedCornerShape(18.dp)
     Row(
@@ -475,7 +483,7 @@ private fun ReviewRow(r: Row4, modifier: Modifier, onDelete: () -> Unit) {
             BasicTextField(
                 r.value, { r.value = it }, singleLine = true,
                 textStyle = TextStyle(fontFamily = Golos, fontWeight = FontWeight(900), fontSize = 18.sp, color = if (bad) C.redText else C.blueText, textAlign = androidx.compose.ui.text.style.TextAlign.End),
-                cursorBrush = SolidColor(C.sky), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                cursorBrush = SolidColor(C.sky), keyboardOptions = KeyboardOptions(keyboardType = if (r.orig.text != null) KeyboardType.Text else KeyboardType.Decimal)
             )
         }
         Box(Modifier.size(40.dp).clip(CircleShape).tap(onClick = onDelete), contentAlignment = Alignment.Center) { Icon(Ico.CLOSE, C.muted, 18.dp) }

@@ -60,7 +60,8 @@ fun SystemScreen(sys: Sys) {
             focus?.let { id ->
                 val hist = Store.history(pid, id)
                 if (hist.isNotEmpty()) {
-                    HistoryCard(Markers.nameOf(id), hist)
+                    // A chart only makes sense for numbers, not for "отрицателен".
+                    if (hist.any { it.first.text == null || it.first.text!!.any { c -> c.isDigit() } }) HistoryCard(Markers.nameOf(id), hist)
                     MeaningCard(Markers.nameOf(id), hist.last().first, hist)
                 }
             }
@@ -85,7 +86,7 @@ fun HistoryCard(name: String, hist: List<Pair<Reading, LabTest>>) {
                 val grow = remember(r) { Animatable(0f) }
                 LaunchedEffect(r) { grow.animateTo(1f, tween(500, delayMillis = 80 * i, easing = FastOutSlowInEasing)) }
                 Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
-                    T(fmt(r.value), 14.sp, 900, if (bad) C.redText else C.blueText)
+                    T(r.text ?: fmt(r.value), 14.sp, 900, if (bad) C.redText else C.blueText, maxLines = 1)
                     Box(Modifier.padding(vertical = 4.dp).fillMaxWidth().height((56f * (r.value / max).toFloat() * grow.value).coerceAtLeast(6f).dp).clip(RoundedCornerShape(10.dp)).background(bar))
                     T("${monthBg(t.date)} · ${t.lab}", 11.sp, 500, C.muted, maxLines = 1, align = TextAlign.Center)
                 }
