@@ -485,7 +485,7 @@ private fun ReviewRow(r: Row4, modifier: Modifier, onDelete: () -> Unit) {
             if (Markers.isCustom(r.markerId)) T("Не го познавам · натисни „Какво е?“", 12.sp, 700, C.blueText, maxLines = 1,
                 modifier = Modifier.tap {
                     val custom = r.markerId
-                    Ui.pick = Markers.nameOf(custom) to { real -> Store.learn(custom, real); r.markerId = real; Ui.toast = "Запомних го" }
+                    Ui.pick = Markers.nameOf(custom) to { real -> Store.learn(custom, real); r.markerId = real; Ui.toast = "Запомних. Ако е грешка — Настройки → Запомнени връзки" }
                 })
             val range = when {
                 r.lo != null && r.hi != null -> "норма ${fmt(r.lo)}–${fmt(r.hi)}"

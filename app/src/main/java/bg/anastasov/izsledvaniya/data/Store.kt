@@ -88,6 +88,8 @@ object Store {
     val meds = mutableStateListOf<Med>()
     /** Lab names the person connected by hand, normalized → marker id. */
     val learned = HashMap<String, String>()
+    /** The lab's own wording for each learned name, to show it back. */
+    val learnedNames = HashMap<String, String>()
     val vitals = mutableStateListOf<Vital>()
     val donations = mutableStateListOf<Donation>()
     /** The last time the "time for a new test" notice went out, per person. */
@@ -140,11 +142,28 @@ object Store {
     /** "This line is LDL": remembers the lab's wording and fixes every earlier test that has it. */
     fun learn(customId: String, markerId: String) {
         val name = customId.removePrefix("x:")
-        learned[Text.norm(name)] = markerId
+        val key = Text.norm(name)
+        learned[key] = markerId
+        learnedNames[key] = name
         Markers.setLearned(HashMap(learned))
         tests.replaceAll { t ->
-            if (t.readings.none { it.markerId == customId }) t
-            else t.copy(readings = t.readings.map { if (it.markerId == customId) it.copy(markerId = markerId) else it }.distinctBy { it.markerId })
+            // A test that already has the real marker keeps the line as it was, so nothing is lost.
+            if (t.readings.none { it.markerId == customId } || t.readings.any { it.markerId == markerId }) t
+            else t.copy(readings = t.readings.map { if (it.markerId == customId) it.copy(markerId = markerId) else it })
+        }
+        save()
+    }
+
+    /** Undo a connection: the name is unknown again and the lines that came from it go back to it. */
+    fun unlearn(key: String) {
+        val id = learned.remove(key) ?: return
+        val name = learnedNames.remove(key) ?: key
+        Markers.setLearned(HashMap(learned))
+        val k = key.replace(" ", "")
+        tests.replaceAll { t ->
+            t.copy(readings = t.readings.map {
+                if (it.markerId == id && Text.norm(it.raw).replace(" ", "").contains(k)) it.copy(markerId = "x:" + name.lowercase()) else it
+            })
         }
         save()
     }
@@ -191,6 +210,8 @@ object Store {
     private fun fromJson(o: JSONObject) {
         profiles.clear(); tests.clear(); slips.clear(); reminders.clear(); nudged.clear(); meds.clear(); vitals.clear(); learned.clear(); donations.clear()
         o.optJSONObject("learned")?.let { n -> n.keys().forEach { learned[it] = n.getString(it) } }
+        learnedNames.clear()
+        o.optJSONObject("learnedN")?.let { n -> n.keys().forEach { learnedNames[it] = n.getString(it) } }
         o.optJSONArray("profiles")?.let { a ->
             for (i in 0 until a.length()) a.getJSONObject(i).let { p ->
                 val fav = p.optJSONArray("fav")?.let { f -> (0 until f.length()).map { f.getString(it) } } ?: emptyList()
@@ -273,6 +294,7 @@ object Store {
         o.put("vit", JSONArray().apply { vitals.forEach { v -> put(JSONObject().put("id", v.id).put("p", v.profileId).put("t", v.time).put("k", v.kind).put("a", v.a).put("src", v.src).apply { v.b?.let { put("b", it) } }) } })
         o.put("don", JSONArray().apply { donations.forEach { put(JSONObject().put("id", it.id).put("p", it.profileId).put("date", it.date).put("type", it.type).put("place", it.place)) } })
         o.put("learned", JSONObject().apply { learned.forEach { (k, v) -> put(k, v) } })
+        o.put("learnedN", JSONObject().apply { learnedNames.forEach { (k, v) -> put(k, v) } })
         o.put("nudged", JSONObject().apply { nudged.forEach { (k, v) -> put(k, v) } })
         return o
     }

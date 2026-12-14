@@ -246,6 +246,24 @@ private fun MarkerBaseSection() {
             Ui.toast = if (got) "Базата е обновена до версия ${db.version}" else "Базата е най-новата"
         }
     })
+    if (Store.learned.isNotEmpty()) {
+        T("Запомнени връзки", 16.sp, 900, C.ink, Modifier.padding(top = 8.dp))
+        T("Имена, които си свързал с познат показател. „Махни“ връща показателя като непознат.", 13.sp, 500, C.muted, line = 18.sp)
+        Store.learned.toList().sortedBy { it.first }.forEach { (key, id) ->
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.card).padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    T("„" + (Store.learnedNames[key] ?: key) + "“", 15.sp, 700, C.ink, maxLines = 1)
+                    T("→ " + bg.anastasov.izsledvaniya.data.Markers.nameOf(id), 13.sp, 500, C.blueText, maxLines = 1)
+                }
+                Box(Modifier.height(36.dp).clip(CircleShape).border(2.dp, C.red, CircleShape).tap {
+                    Store.unlearn(key); Ui.toast = "Махнах връзката"
+                }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) { T("Махни", 13.sp, 700, C.redText) }
+            }
+        }
+    }
     val unknown = Store.unknown()
     if (unknown.isNotEmpty()) {
         T("Непознати показатели", 16.sp, 900, C.ink, Modifier.padding(top = 8.dp))
@@ -261,7 +279,7 @@ private fun MarkerBaseSection() {
                 }
                 Box(Modifier.height(36.dp).clip(CircleShape).background(C.blueSoft).tap {
                     val custom = "x:" + name.lowercase()
-                    Ui.pick = name to { real -> Store.learn(custom, real); Ui.toast = "Запомних: „$name“ е ${bg.anastasov.izsledvaniya.data.Markers.nameOf(real)}" }
+                    Ui.pick = name to { real -> Store.learn(custom, real); Ui.toast = "Запомних. Ако е грешка — „Махни“ по-долу" }
                 }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) { T("Какво е?", 13.sp, 700, C.blueText) }
             }
         }

@@ -153,7 +153,7 @@ fun UnknownCard(id: String, t: LabTest?) {
                 Ui.pick = Markers.nameOf(id) to { real ->
                     Store.learn(id, real)
                     Ui.back(); Ui.go(Screen.Marker(real))
-                    Ui.toast = "Запомних: „${Markers.nameOf(id)}“ е ${Markers.nameOf(real)}"
+                    Ui.toast = "Запомних. Ако е грешка — Настройки → Запомнени връзки"
                 }
             }, modifier = Modifier.weight(1f), bg = C.sky, fg = C.ink)
             BigButton("Изпрати", Ico.SHARE, onClick = {
