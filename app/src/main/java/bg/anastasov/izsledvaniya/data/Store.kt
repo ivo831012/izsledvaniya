@@ -78,7 +78,9 @@ data class LabTest(
 )
 
 /** A lab slip with its login, kept so the results can be fetched again later. */
-data class Slip(val id: String, val profileId: String, val lab: String, val user: String, val pass: String, val added: Long, val testId: String?)
+data class Slip(val id: String, val profileId: String, val lab: String, val user: String, val pass: String, val added: Long, val testId: String?,
+                /** The lab said the login is wrong: never tried again on its own (labs block the phone after a few wrong tries). */
+                val badLogin: Boolean = false, val lastTry: Long = 0)
 
 enum class Status { LOW, OK, HIGH, UNKNOWN }
 
@@ -152,7 +154,12 @@ object Store {
     fun addTest(t: LabTest) { tests += t; save() }
     fun updateTest(t: LabTest) { tests.replaceAll { if (it.id == t.id) t else it }; save() }
     fun deleteTest(id: String) { tests.removeAll { it.id == id }; slips.replaceAll { if (it.testId == id) it.copy(testId = null) else it }; save() }
-    fun addSlip(s: Slip) { slips.removeAll { it.id == s.id }; slips += s; save() }
+    fun addSlip(s: Slip) {
+        val old = slips.firstOrNull { it.id != s.id && it.lab == s.lab && it.user == s.user && it.profileId == s.profileId }
+        slips.removeAll { it.id == s.id || (it.lab == s.lab && it.user == s.user && it.profileId == s.profileId) }
+        slips += s.copy(testId = s.testId ?: old?.testId); save()
+    }
+    fun markSlip(id: String, bad: Boolean) { slips.replaceAll { if (it.id == id) it.copy(badLogin = bad, lastTry = System.currentTimeMillis()) else it }; save() }
     fun deleteSlip(id: String) { slips.removeAll { it.id == id }; save() }
     fun addProfile(name: String): Profile { val p = Profile(id(), name.trim()); profiles += p; save(); return p }
     fun profile(id: String = current.value): Profile = profiles.firstOrNull { it.id == id } ?: profiles.first()
@@ -304,7 +311,7 @@ object Store {
         }
         o.optJSONArray("slips")?.let { a ->
             for (i in 0 until a.length()) a.getJSONObject(i).let {
-                slips += Slip(it.getString("id"), it.getString("p"), it.getString("lab"), it.getString("user"), it.getString("pass"), it.optLong("added"), it.optString("test").ifEmpty { null })
+                slips += Slip(it.getString("id"), it.getString("p"), it.getString("lab"), it.getString("user"), it.getString("pass"), it.optLong("added"), it.optString("test").ifEmpty { null }, it.optBoolean("bad"), it.optLong("try"))
             }
         }
         o.optJSONArray("rem")?.let { a ->
@@ -359,7 +366,7 @@ object Store {
             }
         })
         o.put("slips", JSONArray().apply {
-            slips.forEach { put(JSONObject().put("id", it.id).put("p", it.profileId).put("lab", it.lab).put("user", it.user).put("pass", it.pass).put("added", it.added).put("test", it.testId ?: "")) }
+            slips.forEach { put(JSONObject().put("id", it.id).put("p", it.profileId).put("lab", it.lab).put("user", it.user).put("pass", it.pass).put("added", it.added).put("test", it.testId ?: "").put("bad", it.badLogin).put("try", it.lastTry)) }
         })
         o.put("rem", JSONArray().apply { reminders.forEach { put(JSONObject().put("id", it.id).put("p", it.profileId).put("date", it.date).put("text", it.text)) } })
         o.put("meds", JSONArray().apply { meds.forEach { put(JSONObject().put("id", it.id).put("p", it.profileId).put("name", it.name).put("dose", it.dose).put("start", it.start).put("end", it.end ?: "")) } })

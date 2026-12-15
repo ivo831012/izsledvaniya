@@ -218,7 +218,8 @@ fun SlipScreen(login: SlipLogin, slipId: String?) {
                     Ui.openText(text, "Сайт", id, l)
                 }.onFailure { e ->
                     Ui.busy = null
-                    if (e is bg.anastasov.izsledvaniya.data.GLab.Fail && e.badLogin) Ui.toast = "${e.message} — провери потребителя и паролата"
+                    if (e is bg.anastasov.izsledvaniya.data.GLab.Fail && e.badLogin) { Store.markSlip(id, true); Ui.toast = "${e.message} — провери потребителя и паролата" }
+                    else if (e is bg.anastasov.izsledvaniya.data.GLab.Fail && e.blocked) Ui.toast = e.message ?: ""
                     else { Ui.toast = (e.message ?: "Не стана") + " — отварям сайта"; Ui.go(Screen.Browser(l, user, pass, id, login.url)) }
                 }
             } else Ui.go(Screen.Browser(l, user, pass, id, login.url))

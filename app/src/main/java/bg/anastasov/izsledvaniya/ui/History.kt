@@ -58,7 +58,10 @@ fun LabHistoryScreen(slipId: String) {
             session = s
             refs.addAll(GLab.list(s))
             refs.filter { "${slip.lab}:${it.id}" !in Store.glabDone }.forEach { chosen += it.id }
-        }.onFailure { error = it.message ?: "Не стана" }
+        }.onFailure {
+            error = it.message ?: "Не стана"
+            if (it is GLab.Fail && it.badLogin) Store.markSlip(slip.id, true)
+        }
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -66,10 +69,12 @@ fun LabHistoryScreen(slipId: String) {
             ScreenTop("Всички от ${slip.lab}", Store.profiles.firstOrNull { it.id == slip.profileId }?.name ?: "", Ico.LIST)
             Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 when {
-                    error != null -> T(error!! + ". Паролата от картончето може вече да не важи.", 15.sp, 700, C.redText, line = 21.sp)
+                    error != null -> T(error!! + ".", 15.sp, 700, C.redText, line = 21.sp)
                     session == null -> T("Влизам…", 15.sp, 500, C.muted)
                     refs.isEmpty() -> T("Лабораторията няма резултати за това картонче.", 15.sp, 500, C.muted)
-                    else -> T("Лабораторията има ${refs.size} изследвания. Избери кои да внеса — вече внесените са отбелязани.", 14.sp, 500, C.muted, line = 20.sp)
+                    else -> T(
+                        (if (refs.size == 1) "С това картонче лабораторията показва 1 изследване — Рамус дава ново картонче за всяко посещение. "
+                        else "Лабораторията има ${refs.size} изследвания. ") + "Избери кои да внеса — вече внесените са отбелязани.", 14.sp, 500, C.muted, line = 20.sp)
                 }
                 refs.forEachIndexed { i, r ->
                     val done = "${slip.lab}:${r.id}" in Store.glabDone

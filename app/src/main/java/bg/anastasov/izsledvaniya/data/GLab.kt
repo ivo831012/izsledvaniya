@@ -14,7 +14,7 @@ import java.net.URL
  */
 object GLab {
     class Referral(val id: Long, val date: String, val packet: String, val type: Int)
-    class Fail(msg: String, val badLogin: Boolean = false) : Exception(msg)
+    class Fail(msg: String, val badLogin: Boolean = false, val blocked: Boolean = false) : Exception(msg)
 
     fun handles(portal: String) = runCatching { URL(portal).host.endsWith("glab.bg") }.getOrDefault(false)
 
@@ -57,7 +57,10 @@ object GLab {
         log("api $api")
         val (lc, lt) = call("$api/LoginService/LoginPatient", JSONObject().put("username", user).put("password", pass), origin = origin)
         log("вход $lc")
-        if (lc == 403 || lc == 401) throw Fail(error(lt) ?: "Грешен потребител или парола", badLogin = true)
+        val msg = error(lt)
+        // After a few wrong tries the lab blocks the phone for a while.
+        if (msg != null && msg.contains("блокиран", true)) throw Fail("Рамус временно спря входа от този телефон след няколко грешни опита. Опитай пак след няколко минути", blocked = true)
+        if (lc == 403 || lc == 401) throw Fail(msg ?: "Грешен потребител или парола", badLogin = true)
         if (lc !in 200..299) throw Fail(error(lt) ?: "Входът не мина ($lc)")
         val jwt = JSONObject(lt).getString("value")
         Session(api, jwt, patientId(jwt), origin)
@@ -119,16 +122,49 @@ object GLab {
     }
 
     /**
+     * Every saved slip of a GLab lab, one after another (with a pause, so the lab does not block the phone):
+     * brings in the results not taken yet. Returns (imported, slips that did not log in).
+     */
+    suspend fun importAll(ctx: android.content.Context, pid: String, progress: (String) -> Unit): Pair<Int, Int> {
+        var ok = 0; var bad = 0
+        val slips = Store.slips.toList().filter { it.profileId == pid && handles(Labs.portal(it.lab)) && !it.badLogin }.distinctBy { it.lab + it.user }
+        for ((i, slip) in slips.withIndex()) {
+            progress("Картонче ${i + 1} от ${slips.size} · ${slip.lab}…")
+            try {
+                val s = login(Labs.portal(slip.lab), slip.user, slip.pass)
+                for (ref in list(s).filter { "${slip.lab}:${it.id}" !in Store.glabDone }) {
+                    val p = pdfs(s, ref)
+                    if (p.isNotEmpty() && save(pid, slip.lab, ref, text(ctx, p), slip.id) != null) ok++
+                }
+            } catch (e: Fail) {
+                if (e.badLogin) { Store.markSlip(slip.id, true); bad++ }
+                if (e.blocked) { progress(e.message ?: ""); break }
+            } catch (e: Exception) { }
+            kotlinx.coroutines.delay(2500)
+        }
+        return ok to bad
+    }
+
+    /**
      * The evening check: for slips still waiting (no result yet, from the last 30 days), see if the lab has it.
      * New results are saved and announced. Runs from the alarm, without the app open.
      */
     suspend fun checkWaiting(ctx: android.content.Context) {
-        val since = System.currentTimeMillis() - 30L * 24 * 3600 * 1000
-        for (slip in Store.slips.toList().filter { it.testId == null && it.added > since }) {
+        val now = System.currentTimeMillis()
+        val since = now - 30L * 24 * 3600 * 1000
+        // Only slips that logged in fine before, at most every 6 hours, and only one per lab login.
+        val waiting = Store.slips.toList().filter { it.testId == null && it.added > since && !it.badLogin && now - it.lastTry > 6 * 3600 * 1000L }
+            .distinctBy { it.lab + it.user }
+        for (slip in waiting) {
             val portal = Labs.portal(slip.lab)
             if (!handles(portal)) continue
             runCatching {
-                val s = login(portal, slip.user, slip.pass)
+                Store.markSlip(slip.id, false)
+                val s = try { login(portal, slip.user, slip.pass) } catch (e: Fail) {
+                    if (e.badLogin) Store.markSlip(slip.id, true)
+                    if (e.blocked) return
+                    return@runCatching
+                }
                 val ref = list(s).firstOrNull { "${slip.lab}:${it.id}" !in Store.glabDone } ?: return@runCatching
                 val p = pdfs(s, ref)
                 if (p.isEmpty()) return@runCatching
