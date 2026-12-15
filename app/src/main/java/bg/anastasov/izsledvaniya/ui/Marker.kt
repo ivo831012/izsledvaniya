@@ -121,6 +121,22 @@ fun MarkerScreen(id: String) {
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (Markers.isCustom(id)) UnknownCard(id, hist.lastOrNull()?.second)
             if (last != null) BigValue(last, hist)
+            if (id == "glu") Store.vitalsOf(pid, "glucose").takeIf { it.isNotEmpty() }?.let { home ->
+                val from = LocalDate.now().minusDays(30).toString()
+                val recent = home.filter { it.time >= from }
+                val shape = RoundedCornerShape(18.dp)
+                Row(
+                    Modifier.fillMaxWidth().clip(shape).background(C.blueSoft).tap(scaleTo = 0.98f) { Ui.go(Screen.Vitals) }.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        T("Измервания с глюкомер", 15.sp, 700, C.ink)
+                        T("последно ${fmt(home.last().a)} на ${dateBg(home.last().time.take(10))}" +
+                            (if (recent.size >= 3) " · средно за 30 дни ${fmt(Math.round(recent.map { it.a }.average() * 10) / 10.0)}" else ""), 13.sp, 500, C.muted, line = 18.sp)
+                    }
+                    T("mmol/L", 12.sp, 700, C.blueText)
+                }
+            }
             if (last != null) ConditionHint(bg.anastasov.izsledvaniya.data.Personal.why(pid, hist.last().second, id))
 
             if (numeric.isNotEmpty()) {

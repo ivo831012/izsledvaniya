@@ -583,17 +583,13 @@ fun VitalsScreen() {
     }
 
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
-        ScreenTop("Кръвно и тегло", "Записвай ги или ги вземи от Health Connect", Ico.HEART)
+        ScreenTop("Кръвно, тегло, движение", "Ръчно или от Samsung Health, Mi Fitness и др.", Ico.HEART)
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pill("Кръвно", kind == "bp", { kind = "bp"; a = ""; b = "" })
-                Pill("Тегло", kind == "weight", { kind = "weight"; a = "" })
-                Pill("Пулс", kind == "pulse", { kind = "pulse"; a = "" })
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pill("Крачки", kind == "steps", { kind = "steps"; a = "" })
-                Pill("Калории", kind == "kcal", { kind = "kcal"; a = "" })
-                Pill("Сън", kind == "sleep", { kind = "sleep"; a = "" })
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("bp" to "Кръвно", "weight" to "Тегло", "pulse" to "Пулс", "steps" to "Крачки", "kcal" to "Калории", "sleep" to "Сън",
+                    "glucose" to "Захар", "spo2" to "Кислород").forEach { (k, l) ->
+                    Pill(l, kind == k, { kind = k; a = ""; b = "" })
+                }
             }
             if (kind in listOf("steps", "kcal", "sleep")) bg.anastasov.izsledvaniya.data.Activity.avg(pid, kind)?.let { av ->
                 T("Средно за 30 дни: " + when (kind) { "steps" -> "${Math.round(av)} крачки"; "kcal" -> "${Math.round(av)} активни ккал"; else -> "${fmt(Math.round(av * 10) / 10.0)} часа сън" },
@@ -605,7 +601,9 @@ fun VitalsScreen() {
                     "pulse" -> when { v.a < 50 -> "нисък" to true; v.a > 100 -> "висок" to true; else -> "в норма" to false }
                     "steps" -> when { v.a < 5000 -> "малко движение" to true; v.a < 7500 -> "добре е, още малко" to false; else -> "отлично" to false }
                     "sleep" -> when { v.a < 6.5 -> "малко сън" to true; v.a > 9.5 -> "много сън" to false; else -> "добре" to false }
-                    "kcal" -> "активни калории" to false
+                    "kcal" -> "калории за деня" to false
+                    "glucose" -> when { v.a < 3.9 -> "ниска" to true; v.a < 5.6 -> "добре (на гладно)" to false; v.a < 7.8 -> "добре след храна, висока на гладно" to false; else -> "висока" to true }
+                    "spo2" -> when { v.a >= 95 -> "нормално" to false; v.a >= 92 -> "леко ниско" to true; else -> "ниско — при задух към лекар" to true }
                     else -> {
                         val h = num(Store.profile(pid).height)
                         if (h != null && h > 80) Calc.bmi(v.a, h).let { "ИТМ ${fmt(Math.round(it * 10) / 10.0)}" to (it < 18.5 || it >= 25) } else "" to false
@@ -637,6 +635,8 @@ fun VitalsScreen() {
                     "weight" -> Field("Тегло, кг", a, { a = it.filter { c -> c.isDigit() || c == ',' || c == '.' } }, keyboard = KeyboardType.Decimal)
                     "steps" -> Field("Крачки днес", a, { a = it.filter { c -> c.isDigit() }.take(6) }, keyboard = KeyboardType.Number)
                     "kcal" -> Field("Активни калории днес", a, { a = it.filter { c -> c.isDigit() }.take(5) }, keyboard = KeyboardType.Number)
+                    "glucose" -> Field("Кръвна захар, mmol/L", a, { a = it.filter { c -> c.isDigit() || c == ',' || c == '.' } }, keyboard = KeyboardType.Decimal)
+                    "spo2" -> Field("Кислород, %", a, { a = it.filter { c -> c.isDigit() }.take(3) }, keyboard = KeyboardType.Number)
                     "sleep" -> Field("Часове сън тази нощ", a, { a = it.filter { c -> c.isDigit() || c == ',' || c == '.' } }, keyboard = KeyboardType.Decimal)
                     else -> Field("Пулс в покой, уд/мин", a, { a = it.filter { c -> c.isDigit() }.take(3) }, keyboard = KeyboardType.Number)
                 }
@@ -660,7 +660,7 @@ fun VitalsScreen() {
             }
             // Health Connect
             Column(Modifier.fillMaxWidth().clip(shape).background(C.blueSoft).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                T("От часовника, кантара, Mi Fitness", 16.sp, 900, C.ink)
+                T("От Samsung Health, Mi Fitness, часовник, кантар", 16.sp, 900, C.ink)
                 T("Health Connect събира данните от приложенията за здраве на телефона. Взимам кръвно, тегло, пулс в покой, крачки, активни калории и сън — и ги отчитам в съветите.", 13.sp, 500, C.muted, line = 18.sp)
                 if (hcAvailable) BigButton("Вземи от Health Connect", Ico.DOWN, onClick = {
                     scope.launch {
@@ -675,6 +675,7 @@ fun VitalsScreen() {
                 else BigButton("Инсталирай Health Connect", Ico.DOWN, onClick = {
                     openUrl(ctx, "https://play.google.com/store/apps/details?id=com.google.android.apps.healthdata")
                 }, bg = C.ink, fg = C.paper)
+                HealthHelp()
             }
             if (list.isNotEmpty()) {
                 T("Записи", 18.sp, 900, C.ink, Modifier.padding(top = 4.dp))
@@ -730,6 +731,8 @@ private fun VitalChart(list: List<Vital>, kind: String, modifier: Modifier) {
 }
 
 private fun vitalText(kind: String, v: Vital) = when (kind) {
+    "glucose" -> "${fmt(v.a)} mmol/L"
+    "spo2" -> "${fmt(v.a)} %"
     "bp" -> "${fmt(v.a)}/${fmt(v.b ?: 0.0)}"
     "weight" -> "${fmt(v.a)} кг"
     "steps" -> "${Math.round(v.a)} крачки"
@@ -859,5 +862,52 @@ private fun DonationInfo(female: Boolean) {
             }
         }
         T("Източник: изискванията на центровете по трансфузионна хематология в България. Решението на място е на лекаря.", 12.sp, 500, C.muted, line = 16.sp)
+    }
+}
+
+/** How to let Samsung Health / Mi Fitness / Zepp send their data to Health Connect. */
+@Composable
+private fun HealthHelp() {
+    val ctx = LocalContext.current
+    var open by remember { mutableStateOf<String?>(null) }
+    val apps = listOf(
+        "Samsung Health" to listOf(
+            "Отвори Samsung Health → менюто (☰ или Профил) → Настройки → Health Connect.",
+            "Включи синхронизацията и разреши да споделя: крачки, сън, пулс, кръвно, тегло, кръвна захар, кислород, калории.",
+            "В Samsung Health → Настройки → Синхронизиране с акаунта натисни „Синхронизирай сега“.",
+            "Върни се тук и натисни „Вземи от Health Connect“."
+        ) to "com.sec.android.app.shealth",
+        "Mi Fitness" to listOf(
+            "Отвори Mi Fitness → Профил → Свързани приложения (Third-party data) → Health Connect.",
+            "Включи и разреши данните (крачки, сън, пулс, тегло).",
+            "Върни се тук и натисни „Вземи от Health Connect“."
+        ) to "com.xiaomi.wearable",
+        "Zepp / Amazfit" to listOf(
+            "Отвори Zepp → Профил → Добави акаунти → Health Connect.",
+            "Разреши данните и се върни тук."
+        ) to "com.huami.watch.hmwatchmanager"
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        T("Как да свържа приложението си", 14.sp, 900, C.ink)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            apps.forEach { (n, _) -> Pill(n, open == n, { open = if (open == n) null else n }) }
+        }
+        apps.firstOrNull { it.first == open }?.let { (n, rest) ->
+            val (steps, pkg) = rest
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                steps.forEachIndexed { i, s -> T("${i + 1}. $s", 14.sp, 500, C.ink, line = 20.sp) }
+                Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Pill("Отвори $n", true, {
+                        val i = ctx.packageManager.getLaunchIntentForPackage(pkg)
+                        if (i != null) ctx.startActivity(i) else openUrl(ctx, "https://play.google.com/store/apps/details?id=$pkg")
+                    })
+                    Pill("Настройки на Health Connect", false, {
+                        val tries = listOf("android.health.connect.action.HEALTH_HOME_SETTINGS", "androidx.health.ACTION_HEALTH_CONNECT_SETTINGS")
+                        if (tries.none { a -> runCatching { ctx.startActivity(Intent(a).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess })
+                            Ui.toast = "Не намерих Health Connect"
+                    })
+                }
+            }
+        }
     }
 }

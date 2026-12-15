@@ -4,6 +4,10 @@ import android.content.Context
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
+import androidx.health.connect.client.records.BloodGlucoseRecord
+import androidx.health.connect.client.records.HeartRateRecord
+import androidx.health.connect.client.records.OxygenSaturationRecord
+import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
 import androidx.health.connect.client.records.BloodPressureRecord
 import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.StepsRecord
@@ -27,7 +31,12 @@ object Health {
         HealthPermission.getReadPermission(RestingHeartRateRecord::class),
         HealthPermission.getReadPermission(StepsRecord::class),
         HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class),
-        HealthPermission.getReadPermission(SleepSessionRecord::class)
+        HealthPermission.getReadPermission(SleepSessionRecord::class),
+        // Samsung Health and many watches send these instead of (or besides) the ones above.
+        HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class),
+        HealthPermission.getReadPermission(HeartRateRecord::class),
+        HealthPermission.getReadPermission(BloodGlucoseRecord::class),
+        HealthPermission.getReadPermission(OxygenSaturationRecord::class)
     )
 
     fun available(ctx: Context) = HealthConnectClient.getSdkStatus(ctx) == HealthConnectClient.SDK_AVAILABLE
@@ -72,6 +81,20 @@ object Health {
         daily(HealthPermission.getReadPermission(StepsRecord::class), StepsRecord.COUNT_TOTAL, "steps") { it.toDouble() }
         daily(HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class), ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL, "kcal") { Math.round(it.inKilocalories).toDouble() }
         daily(HealthPermission.getReadPermission(SleepSessionRecord::class), SleepSessionRecord.SLEEP_DURATION_TOTAL, "sleep") { Math.round(it.toMinutes() / 6.0) / 10.0 }
+        // Total calories only when the source gives no active ones (Samsung Health often does so).
+        if (out.none { it.kind == "kcal" }) daily(HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class), TotalCaloriesBurnedRecord.ENERGY_TOTAL, "kcal") { Math.round(it.inKilocalories).toDouble() }
+        // A watch without "resting heart rate": the lowest pulse of the day is the closest to it.
+        if (out.none { it.kind == "pulse" }) daily(HealthPermission.getReadPermission(HeartRateRecord::class), HeartRateRecord.BPM_MIN, "pulse") { it.toDouble() }
+        if (HealthPermission.getReadPermission(BloodGlucoseRecord::class) in ok) runCatching {
+            c.readRecords(ReadRecordsRequest(BloodGlucoseRecord::class, range)).records.forEach {
+                out += Vital(Store.id(), pid, local(it.time), "glucose", Math.round(it.level.inMillimolesPerLiter * 10) / 10.0, null, "Health Connect")
+            }
+        }
+        if (HealthPermission.getReadPermission(OxygenSaturationRecord::class) in ok) runCatching {
+            c.readRecords(ReadRecordsRequest(OxygenSaturationRecord::class, range)).records.forEach {
+                out += Vital(Store.id(), pid, local(it.time), "spo2", it.percentage.value, null, "Health Connect")
+            }
+        }
         return Store.addVitals(out)
     }
 }
