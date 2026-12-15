@@ -131,10 +131,11 @@ object Ui {
                 busy = null
                 val ml = runCatching { Reader.mlText(ctx, uri) }.getOrDefault("")
                 var login = bg.anastasov.izsledvaniya.data.SlipReader.fix(bg.anastasov.izsledvaniya.data.SlipReader.read(text), ml)
-                // The layout beats the labels: two codes on one row are user (left) and password (right).
-                runCatching { bg.anastasov.izsledvaniya.data.SlipReader.fromLayout(Reader.mlWords(ctx, uri)) }.getOrNull()?.let { (u, p) ->
-                    login = login.copy(user = u, pass = p)
-                }
+                // When the labels did not read well (one field empty, or both the same), the places of the codes decide.
+                if (login.user.isEmpty() || login.pass.isEmpty() || login.user == login.pass)
+                    runCatching { bg.anastasov.izsledvaniya.data.SlipReader.fromLayout(Reader.mlWords(ctx, uri)) }.getOrNull()?.let { (u, p) ->
+                        login = login.copy(user = u, pass = p)
+                    }
                 if (qr != null) {
                     val fromQr = bg.anastasov.izsledvaniya.data.SlipReader.read(qr)
                     login = login.copy(

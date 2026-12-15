@@ -385,7 +385,8 @@ object SlipReader {
      */
     fun fromLayout(words: List<Word>): Pair<String, String>? {
         val codes = words.map { it.copy(text = it.text.trim('|', ',', '.', ':', ';')) }
-            .filter { w -> w.text.length >= 4 && w.text.count { it.isDigit() } >= 4 && w.text.all { it.isLetterOrDigit() || it == '-' } }
+            // Logins are long codes; short numbers (a phone split in parts, a date) are not.
+            .filter { w -> w.text.length >= 6 && w.text.count { it.isDigit() } >= 6 && w.text.all { it.isLetterOrDigit() || it == '-' } }
         if (codes.size < 2) return null
         val ilab = codes.firstOrNull { Regex("^\\d{1,2}-\\d{5,}$").matches(it.text) }
         // Pairs on the same row, closest first.

@@ -176,6 +176,8 @@ fun LabChips(selected: String?, onPick: (String) -> Unit) {
 /** What the slip says: lab, user and password. The user checks it, then we open the lab's site. */
 @Composable
 fun SlipScreen(login: SlipLogin, slipId: String?) {
+    val slipScope = androidx.compose.runtime.rememberCoroutineScope()
+    val slipCtx = LocalContext.current
     var lab by remember { mutableStateOf(login.lab) }
     var user by remember { mutableStateOf(login.user) }
     var pass by remember { mutableStateOf(login.pass) }
@@ -197,7 +199,24 @@ fun SlipScreen(login: SlipLogin, slipId: String?) {
             val l = lab ?: return@BigButton
             val id = slipId ?: Store.id()
             Store.addSlip(Slip(id, Store.current.value, l, user, pass, System.currentTimeMillis(), null))
-            Ui.go(Screen.Browser(l, user, pass, id, login.url))
+            val portal = login.url ?: Labs.portal(l)
+            // GLab labs (Рамус…): straight from the lab's service, no website.
+            if (bg.anastasov.izsledvaniya.data.GLab.handles(portal)) slipScope.launch {
+                Ui.busy = "Влизам в $l…"
+                val res = runCatching { bg.anastasov.izsledvaniya.data.GLab.fetch(portal, user, pass) }
+                res.onSuccess { (pdfs, ref) ->
+                    Ui.busy = "Чета резултата от ${dateBg(ref.date)}…"
+                    val texts = pdfs.map { b -> Reader.pdfText(slipCtx) { Labs.stream(b) } }
+                    // The Bulgarian one: the most Cyrillic letters.
+                    val text = texts.maxByOrNull { t -> t.count { it in 'а'..'я' || it in 'А'..'Я' } } ?: ""
+                    Ui.busy = null
+                    Ui.openText(text, "Сайт", id, l)
+                }.onFailure { e ->
+                    Ui.busy = null
+                    if (e is bg.anastasov.izsledvaniya.data.GLab.Fail && e.badLogin) Ui.toast = "${e.message} — провери потребителя и паролата"
+                    else { Ui.toast = (e.message ?: "Не стана") + " — отварям сайта"; Ui.go(Screen.Browser(l, user, pass, id, login.url)) }
+                }
+            } else Ui.go(Screen.Browser(l, user, pass, id, login.url))
         }, modifier = Modifier.navigationBarsPadding().padding(20.dp), enabled = lab != null)
     }
 }
