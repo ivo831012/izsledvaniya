@@ -66,14 +66,28 @@ object GLab {
         Session(api, jwt, patientId(jwt), origin)
     }
 
-    /** Every referral of the patient, newest first. */
+    /**
+     * Every referral of the patient, newest first. The site filters by date (a year back by default), so we also ask
+     * for a wide period, in both date formats, and keep everything that comes back.
+     */
     suspend fun list(s: Session): List<Referral> = withContext(Dispatchers.IO) {
-        val (rc, rt) = call("${s.api}/GLabService/GetReferralPatient", JSONObject().put("IDPacient", s.pid).put("DateFrom", "").put("DateTo", ""), s.jwt, s.origin)
-        if (rc !in 200..299) throw Fail(error(rt) ?: "Не успях да взема списъка с изследвания")
-        val arr = JSONArray(rt)
-        (0 until arr.length()).map { arr.getJSONObject(it) }
-            .map { Referral(it.getLong("IdEpruvetka"), iso(it.optString("DateRefferal")), it.optString("Paket"), it.optInt("TipRezultat", 1)) }
-            .sortedByDescending { it.date }
+        val today = java.time.LocalDate.now()
+        val ranges = listOf("" to "", "2000-01-01" to today.toString(), "01.01.2000" to today.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy")))
+        val all = LinkedHashMap<Long, Referral>()
+        var firstError: String? = null
+        for ((from, to) in ranges) {
+            val (rc, rt) = runCatching {
+                call("${s.api}/GLabService/GetReferralPatient", JSONObject().put("IDPacient", s.pid).put("DateFrom", from).put("DateTo", to), s.jwt, s.origin)
+            }.getOrDefault(0 to "")
+            if (rc !in 200..299) { if (firstError == null) firstError = error(rt); continue }
+            val arr = runCatching { JSONArray(rt) }.getOrNull() ?: continue
+            (0 until arr.length()).map { arr.getJSONObject(it) }.forEach {
+                val r = Referral(it.getLong("IdEpruvetka"), iso(it.optString("DateRefferal")), it.optString("Paket"), it.optInt("TipRezultat", 1))
+                all.putIfAbsent(r.id, r)
+            }
+        }
+        if (all.isEmpty() && firstError != null) throw Fail(firstError!!)
+        all.values.sortedByDescending { it.date }
     }
 
     /** The result as PDF files (one per language the lab gives); empty if it is not ready. */
