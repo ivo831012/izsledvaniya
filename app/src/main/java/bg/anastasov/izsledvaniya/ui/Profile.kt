@@ -195,7 +195,10 @@ fun TestNoteCard(testId: String, note: String) {
         }
         if (edit) {
             Spacer(Modifier.height(10.dp))
-            NoteField("", text, { text = it }, "например: взимах D3 от октомври; бях настинал")
+            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(1f)) { NoteField("", text, { text = it }, "например: взимах D3 от октомври; бях настинал") }
+                VoiceButton { t -> text = (text + " " + t).trim() }
+            }
             Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill("Запази", true, { Store.setNote(testId, text); edit = false })
                 Pill("Отказ", false, { edit = false })

@@ -37,7 +37,7 @@ object Reminders {
         }
     }
 
-    private fun notify(ctx: Context, id: Int, title: String, text: String) {
+    fun notify(ctx: Context, id: Int, title: String, text: String) {
         channel(ctx)
         val open = PendingIntent.getActivity(ctx, id, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -52,6 +52,7 @@ object Reminders {
     /** What is due today: personal reminders and "N months since the last test". */
     fun check(ctx: Context) {
         Store.init(ctx)
+        runCatching { Backup.auto(ctx) }
         val today = LocalDate.now()
         var changed = false
         for (r in Store.reminders) {

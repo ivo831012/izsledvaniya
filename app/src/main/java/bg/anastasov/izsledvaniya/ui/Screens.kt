@@ -184,6 +184,7 @@ fun TestScreen(id: String) {
             }
         }
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            AlertsCard(t)
             TestNoteCard(t.id, t.note)
             TestConditionsCard(t)
             if (Store.testsOf(t.profileId).size > 1) {
@@ -199,3 +200,22 @@ fun TestScreen(id: String) {
     }
 }
 
+
+/** What this test changed for the worse, with a tap to each marker. */
+@Composable
+fun AlertsCard(t: bg.anastasov.izsledvaniya.data.LabTest) {
+    val al = bg.anastasov.izsledvaniya.data.Alerts.forTest(t)
+    if (al.isEmpty()) return
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp)
+    Column(Modifier.fillMaxWidth().clip(shape).background(C.redSoft).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        T("Внимание", 17.sp, 900, C.redText)
+        al.forEach { (id, text) ->
+            Row(Modifier.fillMaxWidth().tap(scaleTo = 0.98f) { Ui.go(Screen.Marker(id)) }, verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(C.red))
+                T("  $text", 14.sp, 700, C.ink, Modifier.weight(1f), line = 19.sp)
+                T("›", 18.sp, 900, C.redText)
+            }
+        }
+        T("Едно отклонение често е случайно. Кажи на лекаря, ако се повтаря.", 12.sp, 500, C.muted, line = 16.sp)
+    }
+}

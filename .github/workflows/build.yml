@@ -2,7 +2,7 @@ name: Build APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, next]
   workflow_dispatch:
 
 permissions:
@@ -35,8 +35,10 @@ jobs:
           set -o pipefail
           gradle :app:testReleaseUnitTest :app:assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
       - name: Rename
+        if: github.ref == 'refs/heads/main'
         run: cp app/build/outputs/apk/release/app-release.apk Izsledvaniya.apk
       - name: Publish release
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v0.3.${{ github.run_number }}

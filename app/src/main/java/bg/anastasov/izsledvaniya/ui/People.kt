@@ -187,36 +187,73 @@ fun SettingsScreen() {
 @Composable
 private fun BackupSection() {
     val ctx = LocalContext.current
-    var pending by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    var pending by remember { mutableStateOf<android.net.Uri?>(null) }
     val save = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/zip")
     ) { uri ->
-        if (uri != null) {
-            val ok = runCatching { ctx.contentResolver.openOutputStream(uri)?.use { it.write(Store.exportText().toByteArray()) } }.isSuccess
+        if (uri != null) scope.launch {
+            Ui.busy = "Правя копието…"
+            val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { ctx.contentResolver.openOutputStream(uri)?.use { bg.anastasov.izsledvaniya.data.Backup.write(ctx, it) } }.isSuccess
+            }
+            Ui.busy = null
             Ui.toast = if (ok) "Копието е запазено" else "Не успях да запазя копието"
         }
     }
     val open = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri != null) pending = uri }
+    // The weekly copy goes into a folder the person picks once.
+    val folder = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
-        if (uri != null) pending = runCatching { ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } }.getOrNull()
-            ?: run { Ui.toast = "Не успях да прочета файла"; null }
+        if (uri != null) {
+            runCatching { ctx.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+            Store.backupDir = uri.toString(); Store.backupLast = ""; Store.save()
+            scope.launch {
+                Ui.busy = "Правя първото копие…"
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { bg.anastasov.izsledvaniya.data.Backup.auto(ctx) }
+                Ui.busy = null
+                Ui.toast = if (Store.backupLast.isNotEmpty()) "Готово — ще правя копие всяка седмица" else "Не успях да пиша в тази папка — избери друга"
+            }
+        }
     }
     T("Резервно копие", 18.sp, 900, C.ink, Modifier.padding(top = 12.dp))
-    T("Всички хора, изследвания, бележки и цели в един файл. Запази го в Google Drive — ако смениш телефона, го възстановяваш. Паролите от картончетата не влизат.", 14.sp, 500, C.muted, line = 20.sp)
+    T("Всичко в един файл — хора, изследвания, прегледи със снимките и файловете им, бележки, цели. Паролите от картончетата не влизат.", 14.sp, 500, C.muted, line = 20.sp)
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        BigButton("Запази", Ico.DOWN, onClick = { save.launch("izsledvaniya-${java.time.LocalDate.now()}.json") }, modifier = Modifier.weight(1f), bg = C.ink, fg = C.paper)
-        BigButton("Възстанови", Ico.UPLOAD, onClick = { open.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }, modifier = Modifier.weight(1f), bg = C.blueSoft, fg = C.blueText)
+        BigButton("Запази", Ico.DOWN, onClick = { save.launch(bg.anastasov.izsledvaniya.data.Backup.fileName()) }, modifier = Modifier.weight(1f), bg = C.ink, fg = C.paper)
+        BigButton("Възстанови", Ico.UPLOAD, onClick = { open.launch(arrayOf("application/zip", "application/json", "text/plain", "application/octet-stream")) }, modifier = Modifier.weight(1f), bg = C.blueSoft, fg = C.blueText)
     }
-    pending?.let { text ->
+    val shape = RoundedCornerShape(18.dp)
+    Column(Modifier.fillMaxWidth().clip(shape).background(C.card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        T("Автоматично всяка седмица", 15.sp, 700, C.ink)
+        T(
+            if (Store.backupDir.isEmpty()) "Избери папка — например в „Изтегляния“ или в Google Drive, ако се показва. Пазя последните 4 копия."
+            else "Включено" + (if (Store.backupLast.isNotEmpty()) " · последно ${dateBg(Store.backupLast)}" else "") + ". Пазя последните 4 копия.",
+            13.sp, 500, C.muted, line = 18.sp
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Pill(if (Store.backupDir.isEmpty()) "Избери папка" else "Смени папката", true, { folder.launch(null) })
+            if (Store.backupDir.isNotEmpty()) Pill("Изключи", false, { Store.backupDir = ""; Store.save() })
+        }
+    }
+    pending?.let { uri ->
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.redSoft).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             T("Да заменя ли сегашните данни с тези от копието?", 15.sp, 700, C.redText)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill("Не", false, { pending = null })
                 Box(
                     Modifier.height(40.dp).clip(CircleShape).background(C.red).tap {
-                        Ui.toast = if (Store.importText(text)) "Възстановено: ${Store.tests.size} изследвания" else "Това не е копие от Изследвания"
                         pending = null
+                        scope.launch {
+                            Ui.busy = "Възстановявам…"
+                            val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                runCatching { bg.anastasov.izsledvaniya.data.Backup.read(ctx) { ctx.contentResolver.openInputStream(uri) } }.getOrDefault(false)
+                            }
+                            Ui.busy = null
+                            Ui.toast = if (ok) "Възстановено: ${Store.tests.size} изследвания, ${Store.visits.size} прегледа" else "Това не е копие от Изследвания"
+                        }
                     }.padding(horizontal = 16.dp),
                     contentAlignment = Alignment.Center
                 ) { T("Замени", 14.sp, 700, Color.White) }

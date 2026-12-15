@@ -138,6 +138,7 @@ fun MarkerScreen(id: String) {
                 }
             }
             if (last != null) ConditionHint(bg.anastasov.izsledvaniya.data.Personal.why(pid, hist.last().second, id))
+            if (last != null) FeelAroundTest(pid, hist.last().second.date)
 
             if (numeric.isNotEmpty()) {
                 val shape = RoundedCornerShape(22.dp)

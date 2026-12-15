@@ -400,6 +400,11 @@ object SlipReader {
             val other = codes.filter { it !== ilab }.minByOrNull { Math.abs(it.cy - ilab.cy) + Math.abs(it.cx - ilab.cx) } ?: return null
             return ilab.text to other.text
         }
+        // One under the other (Рамус: "Потребител ID: …" then "Парола: …"): the upper is the user.
+        // Only the two codes closest to each other count, so a phone number lower on the slip does not get in.
+        val byY = codes.sortedBy { it.cy }
+        val pair = byY.zipWithNext().filter { (a, b) -> b.cy - a.cy < 4 * maxOf(a.h, b.h) }.minByOrNull { (a, b) -> b.cy - a.cy }
+        if (pair != null) return pair.first.text to pair.second.text
         return null
     }
 

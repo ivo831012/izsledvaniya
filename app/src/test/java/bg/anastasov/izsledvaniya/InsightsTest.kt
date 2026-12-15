@@ -96,3 +96,29 @@ class SlipLayoutTest {
         assertTrue(W != null)
     }
 }
+
+class SlipStackedTest {
+    @Test
+    fun ramusCodesOneUnderTheOther() {
+        fun w(t: String, l: Int, top: Int) = bg.anastasov.izsledvaniya.data.Word(t, l, top, l + 300, top + 60)
+        // Cut labels ("ебител ID:", "ла:") are not read; only the places of the codes are.
+        val words = listOf(w("ID:", 300, 1350), w("33445566", 560, 1350), w("na:", 0, 1530), w("8811223344", 200, 1530), w("ramuslab.com", 0, 1690))
+        assertEquals("33445566" to "8811223344", bg.anastasov.izsledvaniya.data.SlipReader.fromLayout(words))
+    }
+}
+
+class DocsTest {
+    @Test
+    fun diagnosesAndEpicrisis() {
+        val f = listOf(java.io.File("../icd10.json"), java.io.File("icd10.json")).first { it.exists() }
+        bg.anastasov.izsledvaniya.data.Icd.parse(org.json.JSONObject(f.readText()))
+        val dx = bg.anastasov.izsledvaniya.data.Icd.find("Диагноза: E78.0 Чиста хиперхолестеролемия; I10\nВзимам витамин B12")
+        assertEquals(listOf("E78.0", "I10"), dx.map { it.code })
+        assertTrue(dx[0].known)
+        val d = bg.anastasov.izsledvaniya.data.DocReader.read("АМБУЛАТОРЕН ЛИСТ\nДата: 12.03.2026\nД-р Петър Петров, кардиолог\nДиагноза: I10 Есенциална хипертония\nТерапия: Амлодипин 5 мг сутрин")
+        assertEquals("Кардиолог", d.specialty)
+        assertEquals("д-р Петър Петров", d.doctor)
+        assertTrue(d.notes!!.contains("Диагноза"))
+        assertTrue(d.notes!!.contains("Амлодипин"))
+    }
+}

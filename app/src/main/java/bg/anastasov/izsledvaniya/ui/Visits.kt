@@ -50,6 +50,7 @@ import bg.anastasov.izsledvaniya.data.Store
 import bg.anastasov.izsledvaniya.data.Visit
 import java.io.File
 import java.time.LocalDate
+import kotlinx.coroutines.launch
 
 val specialties = listOf(
     "Личен лекар", "Кардиолог", "Ендокринолог", "Гастроентеролог", "Уролог", "Гинеколог", "Дерматолог", "Очен лекар",
@@ -175,6 +176,44 @@ fun VisitScreen(id: String?) {
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { list -> list.forEach { copyIn(it, null) } }
 
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    /** Reads the document, fills what is still empty and keeps the document with the visit. */
+    fun fillFrom(file: File, mime: String) {
+        scope.launch {
+            Ui.busy = "Чета документа…"
+            val u = Uri.fromFile(file)
+            val text = if (mime.contains("pdf")) bg.anastasov.izsledvaniya.data.Reader.pdfText(ctx) { file.inputStream() }
+                else bg.anastasov.izsledvaniya.data.Reader.ocr(ctx, u)
+            Ui.busy = null
+            val f = bg.anastasov.izsledvaniya.data.DocReader.read(text)
+            var n = 0
+            f.date?.let { date = bgDate(it); n++ }
+            f.doctor?.takeIf { doctor.isBlank() }?.let { doctor = it; n++ }
+            f.specialty?.takeIf { spec.isBlank() }?.let { spec = it; n++ }
+            f.kind?.takeIf { kind == "Преглед" }?.let { kind = it; n++ }
+            f.notes?.let { notes = (notes + (if (notes.isBlank()) "" else "\n") + it).trim(); n++ }
+            if (files.none { it.path == file.absolutePath }) files += Attachment(file.name, file.absolutePath, mime)
+            Ui.toast = if (n == 0) "Не намерих данни — документът е прикачен" else "Попълних $n полета — провери ги"
+        }
+    }
+    var scanShot by remember { mutableStateOf<File?>(null) }
+    val scanCamera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val f = scanShot
+        if (ok && f != null && f.exists()) fillFrom(f, "image/jpeg") else f?.delete()
+        scanShot = null
+    }
+    fun scanFromCamera() {
+        val f = File(dir, "dokument-${System.currentTimeMillis()}.jpg")
+        scanShot = f
+        runCatching { scanCamera.launch(FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f)) }.onFailure { Ui.toast = "Няма приложение за камера" }
+    }
+    val scanPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            copyIn(uri, null)
+            files.lastOrNull()?.let { a -> files.remove(a); fillFrom(File(a.path), a.mime) }
+        }
+    }
+
     fun save() {
         val d = parseDate(date) ?: run { Ui.toast = "Напиши датата като 15.12.2026"; return }
         val n = if (next.isBlank()) null else parseDate(next) ?: run { Ui.toast = "Напиши следващата дата като 15.06.2027"; return }
@@ -196,6 +235,20 @@ fun VisitScreen(id: String?) {
             ScreenTop(if (v0 == null) "Нов преглед" else listOf(kind.takeIf { it != "Преглед" }, spec.ifBlank { null }).filterNotNull().joinToString(" · ").ifEmpty { "Преглед" },
                 if (v0 == null) "При лекар или друго изследване" else date, Ico.STETH)
             Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                // A photo of the epicrisis or referral fills the form.
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.ink).tap(scaleTo = 0.98f) { scanFromCamera() }.padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Ico.CAMERA, C.sky, 24.dp)
+                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                        T("Попълни от документ", 16.sp, 900, C.paper)
+                        T("Снимай епикризата, направлението или резултата — попълвам датата, лекаря и диагнозата", 12.sp, 500, C.inkSoft, line = 16.sp)
+                    }
+                    Box(Modifier.size(40.dp).clip(CircleShape).background(C.sky).tap { scanPicker.launch(arrayOf("image/*", "application/pdf")) }, contentAlignment = Alignment.Center) {
+                        Icon(Ico.UPLOAD, C.ink, 18.dp)
+                    }
+                }
                 Column {
                     T("Какво", 13.sp, 700, C.muted, Modifier.padding(bottom = 6.dp))
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -217,7 +270,11 @@ fun VisitScreen(id: String?) {
                 }
                 Field("Къде (болница, кабинет)", place, { place = it })
                 NoteField("Повод", reason, { reason = it }, "защо отиде: болка, контрол, профилактика…")
-                NoteField("Какво каза лекарят", notes, { notes = it }, "диагноза, заключение, назначено лечение, изследвания за правене")
+                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.weight(1f)) { NoteField("Какво каза лекарят", notes, { notes = it }, "диагноза, заключение, назначено лечение, изследвания за правене") }
+                    VoiceButton { t -> notes = (notes + (if (notes.isBlank()) "" else "\n") + t).trim() }
+                }
+                DiagnosesCard(notes)
 
                 // Files and photos
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

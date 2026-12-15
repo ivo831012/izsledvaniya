@@ -489,6 +489,7 @@ private class Row4(id: String, val orig: bg.anastasov.izsledvaniya.data.Reading)
 /** What was read, before it is saved: the user can fix a value or drop a wrong line. */
 @Composable
 fun ReviewScreen(d: Draft) {
+    val ctxR = LocalContext.current
     val rows = remember(d) { mutableStateListOf<Row4>().apply { d.readings.forEach { add(Row4(it.markerId, it)) } } }
     // The date comes from the result itself (sample date), never from the photo or today.
     var date by remember(d) { mutableStateOf(d.date?.let { dateBg(it) } ?: "") }
@@ -548,6 +549,13 @@ fun ReviewScreen(d: Draft) {
             val t = LabTest(Store.id(), pid, parsedDate ?: LocalDate.now().toString(), lab ?: "Друга", d.source, readings.distinctBy { it.markerId }, System.currentTimeMillis(),
                 cond = cond, cycleDay = if ("period" in cond) cycle.toIntOrNull() else null)
             Store.addTest(t)
+            // Something got worse: say it right away, also in the notification shade.
+            bg.anastasov.izsledvaniya.data.Alerts.forTest(t).takeIf { it.isNotEmpty() }?.let { al ->
+                runCatching {
+                    bg.anastasov.izsledvaniya.data.Reminders.notify(ctxR, t.id.hashCode(), "Внимание при изследването от ${dateBg(t.date)}",
+                        al.take(4).joinToString("\n") { it.second } + if (al.size > 4) "\n…и още ${al.size - 4}" else "")
+                }
+            }
             d.slipId?.let { sid -> Store.slips.firstOrNull { it.id == sid }?.let { Store.addSlip(it.copy(testId = t.id, profileId = pid)) } }
             Store.current.value = pid
             Ui.home()

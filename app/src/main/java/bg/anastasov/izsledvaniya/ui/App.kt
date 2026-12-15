@@ -62,6 +62,8 @@ sealed class Screen {
     object Vitals : Screen()
     object Donations : Screen()
     object Visits : Screen()
+    object Screening : Screen()
+    object Feel : Screen()
     data class Visit(val id: String?) : Screen()
     object Meds : Screen()
     object Calc : Screen()
@@ -190,7 +192,7 @@ private fun Screen.depth(): Int = when (this) {
     Screen.Settings, is Screen.System, is Screen.Test, is Screen.Slip -> 1
     is Screen.Browser -> 2
     is Screen.Review -> 3
-    Screen.Summary, Screen.Search, is Screen.Profile, Screen.Vitals, Screen.Donations, Screen.Visits, Screen.Meds, Screen.Calc, Screen.Panels -> 1
+    Screen.Summary, Screen.Search, is Screen.Profile, Screen.Vitals, Screen.Donations, Screen.Visits, Screen.Screening, Screen.Feel, Screen.Meds, Screen.Calc, Screen.Panels -> 1
     is Screen.Panel, is Screen.Visit -> 2
     is Screen.Marker, is Screen.Compare -> 2
 }
@@ -201,7 +203,7 @@ fun App() {
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) { delay(1500); Ui.checkUpdate(ctx, scope, silent = true) }
-    LaunchedEffect(Unit) { delay(2500); bg.anastasov.izsledvaniya.data.MarkerDb.refresh() }
+    LaunchedEffect(Unit) { delay(2500); bg.anastasov.izsledvaniya.data.MarkerDb.refresh(); bg.anastasov.izsledvaniya.data.Icd.refresh() }
     LaunchedEffect(Ui.pendingUri) {
         Ui.pendingUri?.let { (u, m) -> Ui.pendingUri = null; Ui.readFile(ctx, scope, u, m) }
     }
@@ -251,6 +253,8 @@ fun App() {
                 Screen.Vitals -> VitalsScreen()
                 Screen.Donations -> DonationsScreen()
                 Screen.Visits -> VisitsScreen()
+                Screen.Screening -> ScreeningScreen()
+                Screen.Feel -> FeelScreen()
                 is Screen.Visit -> VisitScreen(s.id)
                 Screen.Meds -> MedsScreen()
                 Screen.Calc -> CalcScreen()

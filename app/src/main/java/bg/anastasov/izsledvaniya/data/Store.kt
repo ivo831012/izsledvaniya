@@ -2,6 +2,8 @@ package bg.anastasov.izsledvaniya.data
 
 import android.content.Context
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import org.json.JSONArray
 import org.json.JSONObject
@@ -43,6 +45,9 @@ data class Visit(
     val next: String? = null, val booked: Boolean = true, val reminderId: String? = null,
     val files: List<Attachment> = emptyList()
 )
+
+/** How one felt on a day: 1 (зле) … 5 (отлично) per key of [Feel.keys]. */
+data class FeelEntry(val id: String, val profileId: String, val date: String, val v: Map<String, Int>, val note: String = "")
 
 /** One blood donation: "whole" (цяла кръв), "plasma", "platelets". */
 data class Donation(val id: String, val profileId: String, val date: String, val type: String = "whole", val place: String = "")
@@ -105,6 +110,12 @@ object Store {
     val vitals = mutableStateListOf<Vital>()
     val donations = mutableStateListOf<Donation>()
     val visits = mutableStateListOf<Visit>()
+    val feel = mutableStateListOf<FeelEntry>()
+    /** Screening items marked done by hand: "profileId:itemId" → date. */
+    val screenDone = HashMap<String, String>()
+    /** Folder for the weekly automatic backup (a document tree), and when it last ran. */
+    var backupDir by androidx.compose.runtime.mutableStateOf("")
+    var backupLast by androidx.compose.runtime.mutableStateOf("")
     /** The last time the "time for a new test" notice went out, per person. */
     val nudged = HashMap<String, String>()
     val current = mutableStateOf("me")
@@ -114,6 +125,7 @@ object Store {
     fun init(ctx: Context) {
         file = File(ctx.filesDir, "data.json")
         MarkerDb.init(ctx)
+        Icd.init(ctx)
         load()
         Markers.setLearned(HashMap(learned))
         if (profiles.isEmpty()) { profiles += Profile("me", "Аз"); save() }
@@ -214,6 +226,9 @@ object Store {
         }
         visits.removeAll { it.id == id }; save()
     }
+    fun feelOf(pid: String) = feel.filter { it.profileId == pid }.sortedBy { it.date }
+    fun saveFeel(e: FeelEntry) { feel.removeAll { it.profileId == e.profileId && it.date == e.date }; feel += e; save() }
+    fun markScreen(pid: String, item: String, date: String?) { if (date == null) screenDone.remove("$pid:$item") else screenDone["$pid:$item"] = date; save() }
     fun donationsOf(pid: String) = donations.filter { it.profileId == pid }.sortedByDescending { it.date }
     fun addDonation(d: Donation) { donations += d; save() }
     fun deleteDonation(id: String) { donations.removeAll { it.id == id }; save() }
@@ -233,7 +248,7 @@ object Store {
     fun deleteProfile(id: String) {
         if (id == "me") return
         profiles.removeAll { it.id == id }; tests.removeAll { it.profileId == id }; slips.removeAll { it.profileId == id }
-        reminders.removeAll { it.profileId == id }; visits.removeAll { it.profileId == id }; donations.removeAll { it.profileId == id }; meds.removeAll { it.profileId == id }; vitals.removeAll { it.profileId == id }
+        reminders.removeAll { it.profileId == id }; feel.removeAll { it.profileId == id }; visits.removeAll { it.profileId == id }; donations.removeAll { it.profileId == id }; meds.removeAll { it.profileId == id }; vitals.removeAll { it.profileId == id }
         if (current.value == id) current.value = "me"
         save()
     }
@@ -246,7 +261,15 @@ object Store {
     private fun JSONObject.str(k: String) = optString(k, "")
 
     private fun fromJson(o: JSONObject) {
-        profiles.clear(); tests.clear(); slips.clear(); reminders.clear(); nudged.clear(); meds.clear(); vitals.clear(); learned.clear(); donations.clear(); visits.clear()
+        profiles.clear(); tests.clear(); slips.clear(); reminders.clear(); nudged.clear(); meds.clear(); vitals.clear(); learned.clear(); donations.clear(); visits.clear(); feel.clear(); screenDone.clear()
+        backupDir = o.optString("bkdir"); backupLast = o.optString("bklast")
+        o.optJSONObject("screen")?.let { n -> n.keys().forEach { screenDone[it] = n.getString(it) } }
+        o.optJSONArray("feel")?.let { a ->
+            for (i in 0 until a.length()) a.getJSONObject(i).let { f ->
+                val vv = f.optJSONObject("v")?.let { m -> m.keys().asSequence().associateWith { m.getInt(it) } } ?: emptyMap()
+                feel += FeelEntry(f.getString("id"), f.getString("p"), f.getString("d"), vv, f.str("n"))
+            }
+        }
         o.optJSONObject("learned")?.let { n -> n.keys().forEach { learned[it] = n.getString(it) } }
         learnedNames.clear()
         o.optJSONObject("learnedN")?.let { n -> n.keys().forEach { learnedNames[it] = n.getString(it) } }
@@ -337,6 +360,9 @@ object Store {
         o.put("rem", JSONArray().apply { reminders.forEach { put(JSONObject().put("id", it.id).put("p", it.profileId).put("date", it.date).put("text", it.text)) } })
         o.put("meds", JSONArray().apply { meds.forEach { put(JSONObject().put("id", it.id).put("p", it.profileId).put("name", it.name).put("dose", it.dose).put("start", it.start).put("end", it.end ?: "")) } })
         o.put("vit", JSONArray().apply { vitals.forEach { v -> put(JSONObject().put("id", v.id).put("p", v.profileId).put("t", v.time).put("k", v.kind).put("a", v.a).put("src", v.src).apply { v.b?.let { put("b", it) } }) } })
+        o.put("bkdir", backupDir).put("bklast", backupLast)
+        o.put("screen", JSONObject().apply { screenDone.forEach { (k, v) -> put(k, v) } })
+        o.put("feel", JSONArray().apply { feel.forEach { f -> put(JSONObject().put("id", f.id).put("p", f.profileId).put("d", f.date).put("n", f.note).put("v", JSONObject().apply { f.v.forEach { (k, x) -> put(k, x) } })) } })
         o.put("visits", JSONArray().apply {
             visits.forEach { v ->
                 put(JSONObject().put("id", v.id).put("p", v.profileId).put("date", v.date).put("spec", v.specialty).put("kind", v.kind).put("doc", v.doctor)
@@ -366,6 +392,7 @@ object Store {
     fun importText(text: String): Boolean = runCatching {
         val o = JSONObject(text)
         if (!o.has("tests") || !o.has("profiles")) return false
+        o.put("bkdir", backupDir).put("bklast", backupLast)
         fromJson(o); Markers.setLearned(HashMap(learned)); save(); true
     }.getOrDefault(false)
 }

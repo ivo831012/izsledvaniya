@@ -58,6 +58,34 @@ enum class Trend { BETTER, WORSE, SAME, NEW }
 
 class Change(val markerId: String, val now: Reading, val nowTest: LabTest, val before: Reading?, val trend: Trend, val streak: Int)
 
+/** What a new test changed, worst first: new values out of range, worse than before, out of range several times in a row. */
+object Alerts {
+    fun forTest(t: LabTest): List<Pair<String, String>> {
+        val out = ArrayList<Triple<Int, String, String>>()
+        for (r in t.readings) {
+            val bad = r.status() == Status.LOW || r.status() == Status.HIGH
+            val hist = Store.history(t.profileId, r.markerId).filter { it.second.date <= t.date && it.second.id != t.id }
+            val prev = hist.lastOrNull()?.first
+            val name = Markers.nameOf(r.markerId)
+            val v = (r.text ?: fmt(r.value)) + if (r.unit.isNotEmpty()) " " + r.unit else ""
+            val streak = 1 + hist.reversed().takeWhile { it.first.status() == Status.LOW || it.first.status() == Status.HIGH }.size
+            when {
+                bad && prev != null && prev.status() == Status.OK -> out += Triple(0, r.markerId, "$name излезе от нормата: $v")
+                bad && streak >= 3 -> out += Triple(1, r.markerId, "$name е извън нормата $streak пъти подред: $v")
+                bad && prev != null && r.text == null && prev.text == null && Insights.distance(r) > Insights.distance(prev) * 1.1 + 0.02 ->
+                    out += Triple(1, r.markerId, "$name се влоши: ${fmt(prev.value)} → $v")
+                bad && prev == null -> out += Triple(2, r.markerId, "$name е извън нормата: $v")
+            }
+        }
+        return out.sortedBy { it.first }.map { it.second to it.third }
+    }
+
+    private fun fmt(v: Double): String {
+        val r = Math.round(v * 100) / 100.0
+        return if (r == Math.floor(r)) r.toLong().toString() else r.toString().replace('.', ',')
+    }
+}
+
 object Insights {
     /** Distance outside the norm, scaled to the norm's width (0 when inside). */
     fun distance(r: Reading): Double {
