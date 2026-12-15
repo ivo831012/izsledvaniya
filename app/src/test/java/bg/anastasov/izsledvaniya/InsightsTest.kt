@@ -81,3 +81,18 @@ class SlipTableTest {
         assertEquals("70118803", fixed.pass)
     }
 }
+
+class SlipLayoutTest {
+    @Test
+    fun twoCodesOnOneRow() {
+        val W = bg.anastasov.izsledvaniya.data.Word::class.java
+        fun w(t: String, l: Int, top: Int) = bg.anastasov.izsledvaniya.data.Word(t, l, top, l + 200, top + 40)
+        val words = listOf(w("Napona", 520, 430), w("ID", 300, 430), w("1-22334455", 80, 500), w("|", 330, 500), w("70118803", 480, 502))
+        val r = bg.anastasov.izsledvaniya.data.SlipReader.fromLayout(words)
+        assertEquals("1-22334455" to "70118803", r)
+        // Password on the left of an iLab number still gives the iLab number as the user.
+        val r2 = bg.anastasov.izsledvaniya.data.SlipReader.fromLayout(listOf(w("70118803", 80, 500), w("1-22334455", 480, 500)))
+        assertEquals("1-22334455" to "70118803", r2)
+        assertTrue(W != null)
+    }
+}

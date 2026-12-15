@@ -379,6 +379,30 @@ object SlipReader {
         return SlipLogin(Parser.detectLab(text), user, pass)
     }
 
+    /**
+     * From the layout: the login and the password are the two codes on one row (left = user, right = password),
+     * and an iLab number like "1-11257094" is always the user.
+     */
+    fun fromLayout(words: List<Word>): Pair<String, String>? {
+        val codes = words.map { it.copy(text = it.text.trim('|', ',', '.', ':', ';')) }
+            .filter { w -> w.text.length >= 4 && w.text.count { it.isDigit() } >= 4 && w.text.all { it.isLetterOrDigit() || it == '-' } }
+        if (codes.size < 2) return null
+        val ilab = codes.firstOrNull { Regex("^\\d{1,2}-\\d{5,}$").matches(it.text) }
+        // Pairs on the same row, closest first.
+        val pairs = codes.flatMap { a -> codes.filter { b -> b !== a && b.cx > a.cx && Math.abs(b.cy - a.cy) < 0.7 * maxOf(a.h, b.h) }.map { b -> a to b } }
+            .sortedBy { (a, b) -> b.cx - a.cx }
+        val row = (if (ilab != null) pairs.firstOrNull { it.first === ilab || it.second === ilab } else null) ?: pairs.firstOrNull()
+        if (row != null) {
+            val (l, r) = row
+            return if (ilab === r) r.text to l.text else l.text to r.text
+        }
+        if (ilab != null) {
+            val other = codes.filter { it !== ilab }.minByOrNull { Math.abs(it.cy - ilab.cy) + Math.abs(it.cx - ilab.cx) } ?: return null
+            return ilab.text to other.text
+        }
+        return null
+    }
+
     private val confusable = mapOf('0' to "8ODQ69", '8' to "0B3", '1' to "7lI", '5' to "6S", '6' to "50", '9' to "0")
 
     /** Two readers disagree on a digit or two (a dotted 0 read as 8): trust ML Kit's same-shaped token. */
@@ -396,4 +420,11 @@ object SlipReader {
         fun prefix(v: String) = cands.firstOrNull { it.length > v.length && it.endsWith(v) && it.contains('-') } ?: v
         return login.copy(user = prefix(best(login.user)), pass = best(login.pass))
     }
+}
+
+/** A word read from a photo and its box. */
+data class Word(val text: String, val left: Int, val top: Int, val right: Int, val bottom: Int) {
+    val cx get() = (left + right) / 2.0
+    val cy get() = (top + bottom) / 2.0
+    val h get() = (bottom - top).toDouble()
 }

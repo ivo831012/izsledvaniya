@@ -107,6 +107,24 @@ object Reader {
         } catch (e: Exception) { "" } finally { rec.close() }
     }
 
+    /** Words with their place on the photo (ML Kit), for slips where the labels do not read well. */
+    suspend fun mlWords(ctx: Context, uri: Uri): List<Word> {
+        val bmp = withContext(Dispatchers.Default) { loadBitmap(ctx, uri, 2000) } ?: return emptyList()
+        val rec = com.google.mlkit.vision.text.TextRecognition.getClient(com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS)
+        return try {
+            suspendCancellableCoroutine { cont ->
+                rec.process(InputImage.fromBitmap(bmp, 0))
+                    .addOnSuccessListener { t ->
+                        cont.resume(t.textBlocks.flatMap { b -> b.lines.flatMap { l -> l.elements } }.mapNotNull { e ->
+                            val r = e.boundingBox ?: return@mapNotNull null
+                            Word(e.text, r.left, r.top, r.right, r.bottom)
+                        })
+                    }
+                    .addOnFailureListener { cont.resume(emptyList()) }
+            }
+        } catch (e: Exception) { emptyList() } finally { rec.close() }
+    }
+
     /** The QR code on a lab slip, if there is one (often a link straight to the results). */
     suspend fun qr(ctx: Context, uri: Uri): String? {
         val bmp = withContext(Dispatchers.Default) { loadBitmap(ctx, uri, 1600) } ?: return null

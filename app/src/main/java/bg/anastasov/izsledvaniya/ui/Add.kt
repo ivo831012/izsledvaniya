@@ -424,7 +424,11 @@ fun BrowserScreen(lab: String, user: String, pass: String, slipId: String?, star
                             Ui.openText(text, "Сайт", slipId, lab)
                         }
                     }
-                    loadUrl(startUrl ?: Labs.portal(lab))
+                    // Every slip starts clean: no cookies or saved login from the previous one.
+                    android.webkit.WebStorage.getInstance().deleteAllData()
+                    clearFormData()
+                    val first = startUrl ?: Labs.portal(lab)
+                    android.webkit.CookieManager.getInstance().removeAllCookies { loadUrl(first) }
                     web = this
                 }
             },
