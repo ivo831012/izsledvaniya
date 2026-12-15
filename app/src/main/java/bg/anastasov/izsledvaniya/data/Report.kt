@@ -193,6 +193,42 @@ object Report {
         }
     }
 
+    /** One marker as a picture for Viber: name, last value against the norm, the chart over time. */
+    fun markerImage(ctx: Context, profileId: String, markerId: String): File? {
+        val hist = Store.history(profileId, markerId).filter { it.first.text == null }
+        if (hist.isEmpty()) return null
+        val face = runCatching { ResourcesCompat.getFont(ctx, R.font.golos) }.getOrNull() ?: Typeface.SANS_SERIF
+        fun paint(size: Float, color: Int = ink, bold: Boolean = false) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.create(face, if (bold) Typeface.BOLD else Typeface.NORMAL); textSize = size; this.color = color
+        }
+        val w = 1080; val h = 1080
+        val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(248, 250, 252))
+        c.drawRect(0f, 0f, w.toFloat(), 16f, Paint().apply { color = sky })
+        val last = hist.last()
+        val r = last.first
+        val bad = r.status() == Status.LOW || r.status() == Status.HIGH
+        c.drawText(Markers.nameOf(markerId), 60f, 130f, paint(64f, ink, true))
+        c.drawText("${fmt(r.value)} ${r.unit}", 60f, 260f, paint(110f, if (bad) red else blue, true))
+        c.drawText("${bg(last.second.date)} · норма ${norm(r).ifEmpty { "—" }} · ${Store.profile(profileId).name}", 60f, 330f, paint(36f, muted))
+        // Draw the chart into a box using the same drawing as the report, scaled up.
+        c.save(); c.translate(40f, 380f); c.scale(2.6f, 2.6f)
+        chart(c, RectF(0f, 0f, 384f, 230f), "", hist, ::paint)
+        c.restore()
+        c.drawText("Изследвания · ${hist.size} измервания", 60f, h - 50f, paint(30f, muted))
+        val dir = File(ctx.cacheDir, "report").apply { mkdirs() }
+        val f = File(dir, "pokazatel-${markerId.replace(':', '_')}.png")
+        f.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        return f
+    }
+
+    fun shareImage(ctx: Context, f: File) {
+        val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f)
+        val send = Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        ctx.startActivity(Intent.createChooser(send, "Изпрати графиката").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
     fun share(ctx: Context, f: File) {
         val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f)
         val send = Intent(Intent.ACTION_SEND).setType("application/pdf").putExtra(Intent.EXTRA_STREAM, uri)

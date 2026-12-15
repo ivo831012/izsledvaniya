@@ -148,6 +148,11 @@ fun MarkerScreen(id: String) {
                         Legend(C.zone, "норма")
                         if (person.targets[id] != null) { Spacer(Modifier.width(10.dp)); Legend(C.red, "цел") }
                         if (numeric.size >= 3) { Spacer(Modifier.width(10.dp)); Legend(C.sky, "посока") }
+                        Spacer(Modifier.width(10.dp))
+                        val shareCtx = LocalContext.current
+                        Box(Modifier.size(36.dp).clip(CircleShape).background(C.blueSoft).tap {
+                            bg.anastasov.izsledvaniya.data.Report.markerImage(shareCtx, pid, id)?.let { bg.anastasov.izsledvaniya.data.Report.shareImage(shareCtx, it) }
+                        }, contentAlignment = Alignment.Center) { Icon(Ico.SHARE, C.blueText, 16.dp) }
                     }
                     LineChart(numeric, person.targets[id], picked, { picked = it }, Modifier.padding(top = 12.dp).fillMaxWidth(), Store.medsOf(pid))
                     val sel = picked?.let { numeric.getOrNull(it) } ?: numeric.last()

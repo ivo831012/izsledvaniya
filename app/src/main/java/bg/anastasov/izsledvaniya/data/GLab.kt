@@ -47,41 +47,97 @@ object GLab {
 
     private fun iso(d: String) = d.split(".").let { if (it.size == 3) "${it[2]}-${it[1].padStart(2, '0')}-${it[0].padStart(2, '0')}" else d }
 
-    /** Logs in and returns the newest result as PDF files (one per language the lab gives), and the referral. */
-    suspend fun fetch(portal: String, user: String, pass: String, log: (String) -> Unit = {}): Pair<List<ByteArray>, Referral> = withContext(Dispatchers.IO) {
+    class Session(val api: String, val jwt: String, val pid: Long, val origin: String)
+
+    /** Logs in. */
+    suspend fun login(portal: String, user: String, pass: String, log: (String) -> Unit = {}): Session = withContext(Dispatchers.IO) {
         val origin = URL(portal).let { "${it.protocol}://${it.host}" }
         val api = runCatching { JSONObject(call("$origin/config.json?ts=${System.currentTimeMillis()}", null, origin = origin).second).getString("apiBaseUrl") }
             .getOrNull()?.trimEnd('/') ?: throw Fail("Сайтът на лабораторията не отговаря")
         log("api $api")
-
         val (lc, lt) = call("$api/LoginService/LoginPatient", JSONObject().put("username", user).put("password", pass), origin = origin)
         log("вход $lc")
         if (lc == 403 || lc == 401) throw Fail(error(lt) ?: "Грешен потребител или парола", badLogin = true)
         if (lc !in 200..299) throw Fail(error(lt) ?: "Входът не мина ($lc)")
         val jwt = JSONObject(lt).getString("value")
-        val pid = patientId(jwt)
+        Session(api, jwt, patientId(jwt), origin)
+    }
 
-        val (rc, rt) = call("$api/GLabService/GetReferralPatient", JSONObject().put("IDPacient", pid).put("DateFrom", "").put("DateTo", ""), jwt, origin)
-        log("списък $rc")
+    /** Every referral of the patient, newest first. */
+    suspend fun list(s: Session): List<Referral> = withContext(Dispatchers.IO) {
+        val (rc, rt) = call("${s.api}/GLabService/GetReferralPatient", JSONObject().put("IDPacient", s.pid).put("DateFrom", "").put("DateTo", ""), s.jwt, s.origin)
         if (rc !in 200..299) throw Fail(error(rt) ?: "Не успях да взема списъка с изследвания")
         val arr = JSONArray(rt)
-        val refs = (0 until arr.length()).map { arr.getJSONObject(it) }
+        (0 until arr.length()).map { arr.getJSONObject(it) }
             .map { Referral(it.getLong("IdEpruvetka"), iso(it.optString("DateRefferal")), it.optString("Paket"), it.optInt("TipRezultat", 1)) }
             .sortedByDescending { it.date }
-        val ref = refs.firstOrNull() ?: throw Fail("Още няма резултати за това картонче")
+    }
 
+    /** The result as PDF files (one per language the lab gives); empty if it is not ready. */
+    suspend fun pdfs(s: Session, ref: Referral, log: (String) -> Unit = {}): List<ByteArray> = withContext(Dispatchers.IO) {
         // The language code is not documented: take every PDF the lab gives; the caller keeps the Bulgarian one.
-        val pdfs = ArrayList<ByteArray>()
+        val out = ArrayList<ByteArray>()
         for (lang in listOf(1, 0, 2)) {
-            val (pc, pt) = call("$api/GLabService/GetReferralPatientPDF",
-                JSONObject().put("IDEpruvetka", ref.id).put("TipLanguage", lang).put("TipResultat", ref.type), jwt, origin)
+            val (pc, pt) = runCatching {
+                call("${s.api}/GLabService/GetReferralPatientPDF", JSONObject().put("IDEpruvetka", ref.id).put("TipLanguage", lang).put("TipResultat", ref.type), s.jwt, s.origin)
+            }.getOrDefault(0 to "")
             log("pdf език $lang → $pc")
             if (pc !in 200..299) continue
             val b64 = runCatching { JSONArray(pt).getJSONObject(0).getString("DocumentPdf") }.getOrNull() ?: continue
             val bytes = runCatching { Base64.decode(b64, Base64.DEFAULT) }.getOrNull() ?: continue
-            if (bytes.size > 100 && pdfs.none { it.contentEquals(bytes) }) pdfs += bytes
+            if (bytes.size > 100 && out.none { it.contentEquals(bytes) }) out += bytes
         }
-        if (pdfs.isEmpty()) throw Fail("Резултатът още не е готов или не успях да го взема")
-        pdfs to ref
+        out
+    }
+
+    /** Logs in and returns the newest result. */
+    suspend fun fetch(portal: String, user: String, pass: String, log: (String) -> Unit = {}): Pair<List<ByteArray>, Referral> {
+        val s = login(portal, user, pass, log)
+        val ref = list(s).firstOrNull() ?: throw Fail("Още няма резултати за това картонче")
+        val p = pdfs(s, ref, log)
+        if (p.isEmpty()) throw Fail("Резултатът още не е готов или не успях да го взема")
+        return p to ref
+    }
+
+    /** The Bulgarian text of a result: of the PDFs, the one with the most Cyrillic. */
+    suspend fun text(ctx: android.content.Context, pdfs: List<ByteArray>): String =
+        pdfs.map { b -> Reader.pdfText(ctx) { Labs.stream(b) } }.maxByOrNull { t -> t.count { it in 'а'..'я' || it in 'А'..'Я' } } ?: ""
+
+    /**
+     * Saves a result as a test (date from the lab when the sheet has none) and remembers it was taken.
+     * Returns the test, or null when nothing could be read.
+     */
+    fun save(pid: String, lab: String, ref: Referral, text: String, slipId: String?): LabTest? {
+        val p = Parser.parse(text)
+        if (p.readings.isEmpty()) return null
+        val t = LabTest(Store.id(), pid, p.date ?: ref.date, lab, "Сайт", p.readings, System.currentTimeMillis())
+        Store.addTest(t)
+        Store.glabDone += "$lab:${ref.id}"
+        slipId?.let { sid -> Store.slips.firstOrNull { it.id == sid }?.let { Store.addSlip(it.copy(testId = t.id)) } }
+        Store.save()
+        return t
+    }
+
+    /**
+     * The evening check: for slips still waiting (no result yet, from the last 30 days), see if the lab has it.
+     * New results are saved and announced. Runs from the alarm, without the app open.
+     */
+    suspend fun checkWaiting(ctx: android.content.Context) {
+        val since = System.currentTimeMillis() - 30L * 24 * 3600 * 1000
+        for (slip in Store.slips.toList().filter { it.testId == null && it.added > since }) {
+            val portal = Labs.portal(slip.lab)
+            if (!handles(portal)) continue
+            runCatching {
+                val s = login(portal, slip.user, slip.pass)
+                val ref = list(s).firstOrNull { "${slip.lab}:${it.id}" !in Store.glabDone } ?: return@runCatching
+                val p = pdfs(s, ref)
+                if (p.isEmpty()) return@runCatching
+                val t = save(slip.profileId, slip.lab, ref, text(ctx, p), slip.id) ?: return@runCatching
+                val bad = t.readings.count { it.status() == Status.LOW || it.status() == Status.HIGH }
+                val who = Store.profiles.firstOrNull { it.id == slip.profileId }?.name ?: ""
+                Reminders.notify(ctx, t.id.hashCode(), "Резултатите от ${slip.lab} са готови" + (if (Store.profiles.size > 1) " · $who" else ""),
+                    "${t.readings.size} показателя" + (if (bad > 0) ", $bad извън нормата" else ", всички в норма") + ". Отвори „Изследвания“.")
+            }
+        }
     }
 }

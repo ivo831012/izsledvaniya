@@ -171,7 +171,7 @@ object Parser {
             // The rest of the line after the name; values sometimes sit on the next line or two.
             var rest = n.substring(end)
             var k = idx + 1
-            while (valueRe.find(rest) == null && k < lines.size && k <= idx + 2) {
+            while (valueRe.find(clean(rest)) == null && k < lines.size && k <= idx + 2) {
                 val next = Text.norm(lines[k])
                 val nm = findMarker(next)
                 if (nm != null && found.containsKey(nm.first.id).not()) break
@@ -271,9 +271,12 @@ object Parser {
         return Reading(m.id, value, "", lo, hi, raw, text)
     }
 
+    /** "25(OH)" in a vitamin D name is not a value; a spaced "д о" is "до". */
+    private fun clean(s: String) = s.replace(Regex("д\\s+[оo](?=\\s*\\d)"), "дo").replace(Regex("\\(?25[- ]?\\(?[o0]h\\)?\\)?"), " ")
+
     private fun readRest(marker: Marker, restIn: String, raw: String): Reading? {
         // Drop a leading flag such as "(h)" or "*" that some labs put before the value.
-        val rest = restIn.replace(Regex("д\\s+[оo](?=\\s*\\d)"), "дo").replace(Regex("\\(?25[- ]?\\(?oh\\)?\\)?"), " ")
+        val rest = clean(restIn)
             .replace(Regex("^[\\s:*()hl↑↓!]+(?=[<>≤≥\\d])"), "")
         val vm = valueRe.find(rest) ?: return null
         val value = Text.num(vm.groupValues[2]) ?: return null

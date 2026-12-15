@@ -193,6 +193,12 @@ fun SlipScreen(login: SlipLogin, slipId: String?) {
                 Field("Потребител / номер", user, { user = it.trim() })
                 Field("Парола", pass, { pass = it.trim() }, secret = true)
                 T("Данните остават само на този телефон.", 13.sp, 500, C.muted)
+                if (lab != null && bg.anastasov.izsledvaniya.data.GLab.handles(login.url ?: Labs.portal(lab!!)) && user.isNotBlank() && pass.isNotBlank())
+                    Pill("Всички резултати от тази лаборатория", false, {
+                        val id = slipId ?: Store.id()
+                        Store.addSlip(Slip(id, Store.current.value, lab!!, user, pass, System.currentTimeMillis(), null))
+                        Ui.go(Screen.LabHistory(id))
+                    })
             }
         }
         BigButton("Вземи резултатите", Ico.DOWN, onClick = {
@@ -206,9 +212,8 @@ fun SlipScreen(login: SlipLogin, slipId: String?) {
                 val res = runCatching { bg.anastasov.izsledvaniya.data.GLab.fetch(portal, user, pass) }
                 res.onSuccess { (pdfs, ref) ->
                     Ui.busy = "Чета резултата от ${dateBg(ref.date)}…"
-                    val texts = pdfs.map { b -> Reader.pdfText(slipCtx) { Labs.stream(b) } }
-                    // The Bulgarian one: the most Cyrillic letters.
-                    val text = texts.maxByOrNull { t -> t.count { it in 'а'..'я' || it in 'А'..'Я' } } ?: ""
+                    val text = bg.anastasov.izsledvaniya.data.GLab.text(slipCtx, pdfs)
+                    bg.anastasov.izsledvaniya.data.Store.glabDone += "$l:${ref.id}"
                     Ui.busy = null
                     Ui.openText(text, "Сайт", id, l)
                 }.onFailure { e ->
@@ -513,9 +518,10 @@ fun ReviewScreen(d: Draft) {
     // The date comes from the result itself (sample date), never from the photo or today.
     var date by remember(d) { mutableStateOf(d.date?.let { dateBg(it) } ?: "") }
     var lab by remember(d) { mutableStateOf(d.lab) }
-    var pid by remember(d) { mutableStateOf(Store.current.value) }
-    var cond by remember(d) { mutableStateOf(listOf<String>()) }
-    var cycle by remember(d) { mutableStateOf("") }
+    val editing = d.editId?.let { id -> Store.tests.firstOrNull { it.id == id } }
+    var pid by remember(d) { mutableStateOf(editing?.profileId ?: Store.current.value) }
+    var cond by remember(d) { mutableStateOf(editing?.cond ?: listOf<String>()) }
+    var cycle by remember(d) { mutableStateOf(editing?.cycleDay?.toString() ?: "") }
     val add = LocalAdd.current
     androidx.compose.runtime.LaunchedEffect(Ui.pageAdd) {
         val p = Ui.pageAdd ?: return@LaunchedEffect
@@ -529,7 +535,7 @@ fun ReviewScreen(d: Draft) {
 
     Column(Modifier.fillMaxSize().imePadding()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            ScreenTop("Провери", "Намерих ${rows.size} показателя · ${d.source}", Ico.CHECK)
+            ScreenTop(if (editing != null) "Редакция" else "Провери", if (editing != null) "${rows.size} показателя · поправи каквото трябва" else "Намерих ${rows.size} показателя · ${d.source}", Ico.CHECK)
             Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Field("Дата на изследването", date, { date = it }, keyboard = KeyboardType.Number)
                 if (parseDate(date) == null) T(
@@ -547,6 +553,20 @@ fun ReviewScreen(d: Draft) {
                     }
                 }
                 rows.forEachIndexed { i, r -> ReviewRow(r, Modifier.appear(i)) { rows.remove(r) } }
+                // A marker the reading missed (or a value from somewhere else): pick it and type the value.
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).border(2.dp, C.line, RoundedCornerShape(18.dp)).tap(scaleTo = 0.98f) {
+                        Ui.pick = "нов показател" to { id ->
+                            if (rows.any { it.markerId == id }) Ui.toast = "Този показател вече е в списъка"
+                            else {
+                                val m = Markers.byId[id]
+                                rows += Row4(id, bg.anastasov.izsledvaniya.data.Reading(id, 0.0, m?.unit ?: "", m?.refLo, m?.refHi, "ръчно")).apply { value = "" }
+                                Ui.toast = "Напиши стойността"
+                            }
+                        }
+                    }.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center
+                ) { Icon(Ico.PLUS, C.blueText, 18.dp); T("  Добави показател", 15.sp, 700, C.blueText) }
                 Column {
                     T("Денят на изследването", 15.sp, 700, C.ink, Modifier.padding(top = 6.dp))
                     T("Отбележи, ако нещо е било различно — ще ти казвам кои стойности може да са от това.", 13.sp, 500, C.muted, Modifier.padding(bottom = 8.dp), line = 18.sp)
@@ -563,8 +583,15 @@ fun ReviewScreen(d: Draft) {
             }
         }
         val parsedDate = parseDate(date)
-        BigButton("Запази ${rows.size} показателя", Ico.CHECK, onClick = {
+        BigButton(if (editing != null) "Запази промените" else "Запази ${rows.size} показателя", Ico.CHECK, onClick = {
             val readings = rows.mapNotNull { it.toReading() }
+            if (editing != null) {
+                Store.updateTest(editing.copy(profileId = pid, date = parsedDate ?: editing.date, lab = lab ?: editing.lab, readings = readings.distinctBy { it.markerId },
+                    cond = cond, cycleDay = if ("period" in cond) cycle.toIntOrNull() else null))
+                Store.current.value = pid
+                Ui.back(); Ui.toast = "Запазено"
+                return@BigButton
+            }
             val t = LabTest(Store.id(), pid, parsedDate ?: LocalDate.now().toString(), lab ?: "Друга", d.source, readings.distinctBy { it.markerId }, System.currentTimeMillis(),
                 cond = cond, cycleDay = if ("period" in cond) cycle.toIntOrNull() else null)
             Store.addTest(t)

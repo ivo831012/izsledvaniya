@@ -105,6 +105,8 @@ object Store {
     val meds = mutableStateListOf<Med>()
     /** Lab names the person connected by hand, normalized → marker id. */
     val learned = HashMap<String, String>()
+    /** Results already taken from a GLab lab: "lab:IdEpruvetka". */
+    val glabDone = HashSet<String>()
     /** The lab's own wording for each learned name, to show it back. */
     val learnedNames = HashMap<String, String>()
     val vitals = mutableStateListOf<Vital>()
@@ -148,6 +150,7 @@ object Store {
         testsOf(profileId).reversed().mapNotNull { t -> t.readings.firstOrNull { it.markerId == markerId }?.let { it to t } }
 
     fun addTest(t: LabTest) { tests += t; save() }
+    fun updateTest(t: LabTest) { tests.replaceAll { if (it.id == t.id) t else it }; save() }
     fun deleteTest(id: String) { tests.removeAll { it.id == id }; slips.replaceAll { if (it.testId == id) it.copy(testId = null) else it }; save() }
     fun addSlip(s: Slip) { slips.removeAll { it.id == s.id }; slips += s; save() }
     fun deleteSlip(id: String) { slips.removeAll { it.id == id }; save() }
@@ -271,6 +274,7 @@ object Store {
             }
         }
         o.optJSONObject("learned")?.let { n -> n.keys().forEach { learned[it] = n.getString(it) } }
+        glabDone.clear(); o.optJSONArray("glab")?.let { a -> for (i in 0 until a.length()) glabDone += a.getString(i) }
         learnedNames.clear()
         o.optJSONObject("learnedN")?.let { n -> n.keys().forEach { learnedNames[it] = n.getString(it) } }
         o.optJSONArray("profiles")?.let { a ->
@@ -372,6 +376,7 @@ object Store {
         })
         o.put("don", JSONArray().apply { donations.forEach { put(JSONObject().put("id", it.id).put("p", it.profileId).put("date", it.date).put("type", it.type).put("place", it.place)) } })
         o.put("learned", JSONObject().apply { learned.forEach { (k, v) -> put(k, v) } })
+        o.put("glab", JSONArray(glabDone.toList()))
         o.put("learnedN", JSONObject().apply { learnedNames.forEach { (k, v) -> put(k, v) } })
         o.put("nudged", JSONObject().apply { nudged.forEach { (k, v) -> put(k, v) } })
         return o

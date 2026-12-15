@@ -122,3 +122,15 @@ class DocsTest {
         assertTrue(d.notes!!.contains("Амлодипин"))
     }
 }
+
+class VitDTest {
+    @Test
+    fun nameOnTwoLinesWith25OH() {
+        val text = "Метаболити, Витамини\nИме на теста(изследване) Резултат Единици Референтна стойност\n25(OH)-Витамин D/25(OH)-Vitamin\nD 18.8 ng/ml >30 CMIA\nВитамин B12/Vitamin\nB12=Cobalamin 214 pg/ml 187 - 883 CMIA"
+        val r = bg.anastasov.izsledvaniya.data.Parser.parse(text).readings
+        val d = r.first { it.markerId == "vitd" }
+        assertEquals(18.8, d.value, 1e-9)
+        assertEquals(30.0, d.lo!!, 1e-9)
+        assertEquals(214.0, r.first { it.markerId == "b12" }.value, 1e-9)
+    }
+}

@@ -165,6 +165,10 @@ fun SettingsScreen() {
                         T(s.lab, 16.sp, 700, C.ink)
                         T(s.user.ifEmpty { "без потребител" }, 13.sp, 500, C.muted, maxLines = 1)
                     }
+                    if (bg.anastasov.izsledvaniya.data.GLab.handles(bg.anastasov.izsledvaniya.data.Labs.portal(s.lab)))
+                        Box(Modifier.height(40.dp).clip(CircleShape).background(C.blueSoft).tap { Ui.go(Screen.LabHistory(s.id)) }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                            T("Всички", 14.sp, 700, C.blueText)
+                        }
                     Box(Modifier.height(40.dp).clip(CircleShape).background(C.ink).tap { Ui.go(Screen.Browser(s.lab, s.user, s.pass, s.id)) }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
                         T("Отвори", 14.sp, 700, C.paper)
                     }

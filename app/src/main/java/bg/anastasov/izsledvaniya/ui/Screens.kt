@@ -136,6 +136,8 @@ fun ResultsScreen() {
                 T(if (tests.isEmpty()) "Още няма изследвания" else "${tests.size} изследвания · ${Store.profiles.firstOrNull { it.id == pid }?.name}", 15.sp, 500, C.muted, Modifier.padding(top = 2.dp, bottom = 16.dp))
             }
             Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (tests.isNotEmpty() || Store.visitsOf(pid).isNotEmpty())
+                    BigButton("Хронология — всичко подред", Ico.LIST, onClick = { Ui.go(Screen.Timeline) }, bg = C.blueSoft, fg = C.blueText)
                 tests.forEachIndexed { i, t ->
                     val bad = t.readings.count { it.status() == Status.LOW || it.status() == Status.HIGH }
                     val shape = RoundedCornerShape(18.dp)
@@ -184,6 +186,11 @@ fun TestScreen(id: String) {
             }
         }
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                BigButton("Редактирай", Ico.NOTE, onClick = { Ui.go(Screen.Review(Draft(t.readings, t.date, t.lab, t.source, null, editId = t.id))) },
+                    modifier = Modifier.weight(1f), bg = C.blueSoft, fg = C.blueText)
+            }
+            ExplainCard(t)
             AlertsCard(t)
             TestNoteCard(t.id, t.note)
             TestConditionsCard(t)
@@ -217,5 +224,38 @@ fun AlertsCard(t: bg.anastasov.izsledvaniya.data.LabTest) {
             }
         }
         T("Едно отклонение често е случайно. Кажи на лекаря, ако се повтаря.", 12.sp, 500, C.muted, line = 16.sp)
+    }
+}
+
+/** "Какво казва това изследване": one short paragraph in plain words. */
+@Composable
+fun ExplainCard(t: bg.anastasov.izsledvaniya.data.LabTest) {
+    val nums = t.readings
+    if (nums.isEmpty()) return
+    val bad = nums.filter { it.status() == Status.LOW || it.status() == Status.HIGH }
+    fun word(r: bg.anastasov.izsledvaniya.data.Reading): String {
+        val d = bg.anastasov.izsledvaniya.data.Insights.distance(r)
+        val how = when { r.text != null -> ""; d < 0.15 -> "леко "; d > 0.6 -> "силно "; else -> "" }
+        return how + if (r.status() == Status.HIGH) (if (r.text != null) "положителен" else "висок") else "нисък"
+    }
+    val text = buildString {
+        if (bad.isEmpty()) append("Всички ${nums.size} показателя са в норма. ")
+        else {
+            append("${nums.size - bad.size} от ${nums.size} показателя са в норма. ")
+            append("Извън нормата: ")
+            append(bad.sortedByDescending { bg.anastasov.izsledvaniya.data.Insights.distance(it) }.joinToString(", ") { "${Markers.nameOf(it.markerId).lowercase()} (${word(it)})" })
+            append(". ")
+            val systems = bad.map { Markers.sysOf(it.markerId).title }.distinct()
+            if (systems.size == 1 && bad.size > 1) append("Всички са от една група — ${systems[0].lowercase()}. ")
+            val strong = bad.filter { bg.anastasov.izsledvaniya.data.Insights.distance(it) > 0.6 }
+            if (strong.isNotEmpty()) append("Покажи резултата на лекар.") else append("Отклоненията са малки — често се оправят сами или с малки промени.")
+        }
+        val why = t.readings.flatMap { bg.anastasov.izsledvaniya.data.Personal.why(t.profileId, t, it.markerId) }
+        if (why.isNotEmpty()) append(" Част от стойностите може да са от деня на изследването или от лекарствата.")
+    }
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp)
+    Column(Modifier.fillMaxWidth().clip(shape).background(if (bad.isEmpty()) C.blueSoft else C.card).padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        T("Какво казва изследването", 16.sp, 900, C.ink)
+        T(text.trim(), 15.sp, 500, C.ink, line = 22.sp)
     }
 }

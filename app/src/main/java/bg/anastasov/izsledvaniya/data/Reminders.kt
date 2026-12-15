@@ -13,6 +13,7 @@ import androidx.core.app.NotificationManagerCompat
 import bg.anastasov.izsledvaniya.MainActivity
 import bg.anastasov.izsledvaniya.R
 import java.time.LocalDate
+import kotlinx.coroutines.launch
 import java.util.Calendar
 
 /** A once-a-day check that sends "време е за изследване" reminders, even when the app is closed. */
@@ -26,7 +27,8 @@ object Reminders {
             set(Calendar.HOUR_OF_DAY, 10); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0)
             if (timeInMillis <= System.currentTimeMillis()) add(Calendar.DAY_OF_MONTH, 1)
         }
-        am.setInexactRepeating(AlarmManager.RTC_WAKEUP, first.timeInMillis, AlarmManager.INTERVAL_DAY, pi)
+        // Twice a day: 10:00 and 22:00 (the evening one finds results that came in during the day).
+        am.setInexactRepeating(AlarmManager.RTC_WAKEUP, first.timeInMillis, AlarmManager.INTERVAL_HALF_DAY, pi)
     }
 
     private fun channel(ctx: Context) {
@@ -83,6 +85,11 @@ class ReminderReceiver : BroadcastReceiver() {
             Reminders.schedule(ctx)
         } else {
             Reminders.check(ctx)
+            // Waiting lab slips are checked over the network: keep the receiver alive until done.
+            val pending = goAsync()
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                try { kotlinx.coroutines.withTimeoutOrNull(50_000) { GLab.checkWaiting(ctx) } } finally { pending.finish() }
+            }
         }
     }
 }
