@@ -94,6 +94,16 @@ object Report {
             extra += "• ${m.name}${if (m.dose.isNotBlank()) " " + m.dose else ""} — от ${bg(m.start)}" + (m.end?.let { " до ${bg(it)}" } ?: ", взима в момента")
         }
         (facts + extra).forEach { c.drawText(it.take(110), M, y, paint(10f)); y += 14f }
+        val visits = Store.visitsOf(profileId).filter { it.date >= from }.take(12)
+        if (visits.isNotEmpty()) {
+            y += 8f; c.drawText("Прегледи", M, y, paint(11f, blue, true)); y += 14f
+            visits.forEach { v ->
+                need(14f)
+                val what = listOf(v.kind.takeIf { it != "Преглед" }, v.specialty.ifBlank { null }, v.doctor.ifBlank { null }).filterNotNull().joinToString(", ")
+                c.drawText("${bg(v.date)}  $what" + (if (v.notes.isNotBlank()) " — " + v.notes.replace('\n', ' ') else ""), M, y, paint(9f))
+                y += 13f
+            }
+        }
         y += 10f
 
         // Table: name · newest · unit · norm · earlier dates

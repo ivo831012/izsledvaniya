@@ -32,6 +32,18 @@ data class Profile(
     val age: Int? get() = birthYear.toIntOrNull()?.let { java.time.LocalDate.now().year - it }?.takeIf { it in 1..120 }
 }
 
+/** A file or photo kept with a visit, copied into the app's own storage. */
+data class Attachment(val name: String, val path: String, val mime: String)
+
+/** A visit to a doctor or another examination (ехография, ЕКГ…). */
+data class Visit(
+    val id: String, val profileId: String, val date: String,
+    val specialty: String = "", val kind: String = "Преглед", val doctor: String = "", val place: String = "",
+    val reason: String = "", val notes: String = "",
+    val next: String? = null, val booked: Boolean = true, val reminderId: String? = null,
+    val files: List<Attachment> = emptyList()
+)
+
 /** One blood donation: "whole" (цяла кръв), "plasma", "platelets". */
 data class Donation(val id: String, val profileId: String, val date: String, val type: String = "whole", val place: String = "")
 
@@ -92,6 +104,7 @@ object Store {
     val learnedNames = HashMap<String, String>()
     val vitals = mutableStateListOf<Vital>()
     val donations = mutableStateListOf<Donation>()
+    val visits = mutableStateListOf<Visit>()
     /** The last time the "time for a new test" notice went out, per person. */
     val nudged = HashMap<String, String>()
     val current = mutableStateOf("me")
@@ -176,6 +189,31 @@ object Store {
     fun medsOf(pid: String) = meds.filter { it.profileId == pid }.sortedByDescending { it.start }
     fun saveMed(m: Med) { meds.removeAll { it.id == m.id }; meds += m; save() }
     fun deleteMed(id: String) { meds.removeAll { it.id == id }; save() }
+    fun visitsOf(pid: String) = visits.filter { it.profileId == pid }.sortedByDescending { it.date }
+    fun saveVisit(v: Visit) {
+        val old = visits.firstOrNull { it.id == v.id }
+        // The reminder follows the next date: replaced when it changes.
+        old?.reminderId?.let { r -> reminders.removeAll { it.id == r } }
+        var nv = v.copy(reminderId = null)
+        if (v.next != null) {
+            val nd = java.time.LocalDate.parse(v.next)
+            val at = if (v.booked) nd.minusDays(1) else nd.minusDays(14)
+            if (at.isAfter(java.time.LocalDate.now().minusDays(1))) {
+                val who = listOf(v.kind.takeIf { it != "Преглед" }, v.specialty.ifBlank { null }, v.doctor.ifBlank { null }).filterNotNull().joinToString(" · ").ifEmpty { "лекар" }
+                val text = if (v.booked) "Утре: $who" + (if (v.place.isNotBlank()) " (${v.place})" else "") else "Запиши си час: $who — до ${v.next.split("-").reversed().joinToString(".")}"
+                val r = Reminder(id(), v.profileId, at.toString(), text)
+                reminders += r; nv = nv.copy(reminderId = r.id)
+            }
+        }
+        visits.removeAll { it.id == v.id }; visits += nv; save()
+    }
+    fun deleteVisit(ctx: android.content.Context, id: String) {
+        visits.firstOrNull { it.id == id }?.let { v ->
+            v.reminderId?.let { r -> reminders.removeAll { it.id == r } }
+            java.io.File(ctx.filesDir, "visits/$id").deleteRecursively()
+        }
+        visits.removeAll { it.id == id }; save()
+    }
     fun donationsOf(pid: String) = donations.filter { it.profileId == pid }.sortedByDescending { it.date }
     fun addDonation(d: Donation) { donations += d; save() }
     fun deleteDonation(id: String) { donations.removeAll { it.id == id }; save() }
@@ -195,7 +233,7 @@ object Store {
     fun deleteProfile(id: String) {
         if (id == "me") return
         profiles.removeAll { it.id == id }; tests.removeAll { it.profileId == id }; slips.removeAll { it.profileId == id }
-        reminders.removeAll { it.profileId == id }; donations.removeAll { it.profileId == id }; meds.removeAll { it.profileId == id }; vitals.removeAll { it.profileId == id }
+        reminders.removeAll { it.profileId == id }; visits.removeAll { it.profileId == id }; donations.removeAll { it.profileId == id }; meds.removeAll { it.profileId == id }; vitals.removeAll { it.profileId == id }
         if (current.value == id) current.value = "me"
         save()
     }
@@ -208,7 +246,7 @@ object Store {
     private fun JSONObject.str(k: String) = optString(k, "")
 
     private fun fromJson(o: JSONObject) {
-        profiles.clear(); tests.clear(); slips.clear(); reminders.clear(); nudged.clear(); meds.clear(); vitals.clear(); learned.clear(); donations.clear()
+        profiles.clear(); tests.clear(); slips.clear(); reminders.clear(); nudged.clear(); meds.clear(); vitals.clear(); learned.clear(); donations.clear(); visits.clear()
         o.optJSONObject("learned")?.let { n -> n.keys().forEach { learned[it] = n.getString(it) } }
         learnedNames.clear()
         o.optJSONObject("learnedN")?.let { n -> n.keys().forEach { learnedNames[it] = n.getString(it) } }
@@ -251,6 +289,13 @@ object Store {
         o.optJSONArray("don")?.let { a ->
             for (i in 0 until a.length()) a.getJSONObject(i).let { donations += Donation(it.getString("id"), it.getString("p"), it.getString("date"), it.optString("type", "whole"), it.str("place")) }
         }
+        o.optJSONArray("visits")?.let { a ->
+            for (i in 0 until a.length()) a.getJSONObject(i).let { v ->
+                val fs = v.optJSONArray("files")?.let { f -> (0 until f.length()).map { f.getJSONObject(it).let { x -> Attachment(x.getString("n"), x.getString("p"), x.optString("m")) } } } ?: emptyList()
+                visits += Visit(v.getString("id"), v.getString("p"), v.getString("date"), v.str("spec"), v.optString("kind", "Преглед"), v.str("doc"), v.str("place"),
+                    v.str("reason"), v.str("notes"), v.str("next").ifEmpty { null }, v.optBoolean("booked", true), v.str("rem").ifEmpty { null }, fs)
+            }
+        }
         o.optJSONArray("vit")?.let { a ->
             for (i in 0 until a.length()) a.getJSONObject(i).let {
                 vitals += Vital(it.getString("id"), it.getString("p"), it.getString("t"), it.getString("k"), it.getDouble("a"), if (it.has("b")) it.getDouble("b") else null, it.str("src"))
@@ -292,6 +337,13 @@ object Store {
         o.put("rem", JSONArray().apply { reminders.forEach { put(JSONObject().put("id", it.id).put("p", it.profileId).put("date", it.date).put("text", it.text)) } })
         o.put("meds", JSONArray().apply { meds.forEach { put(JSONObject().put("id", it.id).put("p", it.profileId).put("name", it.name).put("dose", it.dose).put("start", it.start).put("end", it.end ?: "")) } })
         o.put("vit", JSONArray().apply { vitals.forEach { v -> put(JSONObject().put("id", v.id).put("p", v.profileId).put("t", v.time).put("k", v.kind).put("a", v.a).put("src", v.src).apply { v.b?.let { put("b", it) } }) } })
+        o.put("visits", JSONArray().apply {
+            visits.forEach { v ->
+                put(JSONObject().put("id", v.id).put("p", v.profileId).put("date", v.date).put("spec", v.specialty).put("kind", v.kind).put("doc", v.doctor)
+                    .put("place", v.place).put("reason", v.reason).put("notes", v.notes).put("next", v.next ?: "").put("booked", v.booked).put("rem", v.reminderId ?: "")
+                    .put("files", JSONArray().apply { v.files.forEach { put(JSONObject().put("n", it.name).put("p", it.path).put("m", it.mime)) } }))
+            }
+        })
         o.put("don", JSONArray().apply { donations.forEach { put(JSONObject().put("id", it.id).put("p", it.profileId).put("date", it.date).put("type", it.type).put("place", it.place)) } })
         o.put("learned", JSONObject().apply { learned.forEach { (k, v) -> put(k, v) } })
         o.put("learnedN", JSONObject().apply { learnedNames.forEach { (k, v) -> put(k, v) } })

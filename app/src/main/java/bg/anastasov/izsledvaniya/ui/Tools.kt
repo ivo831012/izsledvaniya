@@ -223,7 +223,22 @@ fun ToolsGrid(pid: String, modifier: Modifier = Modifier) {
     val bp = Store.vitalsOf(pid, "bp").lastOrNull()
     val w = Store.vitalsOf(pid, "weight").lastOrNull()
     val meds = Store.medsOf(pid).count { it.end == null }
+    val today = LocalDate.now()
+    val nextVisit = Store.visitsOf(pid).filter { v -> v.next != null && v.next >= today.toString() && v.next <= today.plusDays(30).toString() }.minByOrNull { it.next!! }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        nextVisit?.let { v ->
+            val shape = RoundedCornerShape(20.dp)
+            Row(
+                Modifier.fillMaxWidth().appear(0).clip(shape).background(C.ink).tap(scaleTo = 0.98f) { Ui.go(Screen.Visit(v.id)) }.padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Ico.STETH, C.sky, 24.dp)
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    T((if (v.booked) "Час на " else "Запиши час до ") + dateBg(v.next!!), 16.sp, 900, C.paper)
+                    T(listOf(v.specialty, v.doctor).filter { it.isNotBlank() }.joinToString(" · ").ifEmpty { v.kind }, 13.sp, 500, C.inkSoft, maxLines = 1)
+                }
+            }
+        }
         T("Инструменти", 22.sp, 900, C.ink, Modifier.padding(bottom = 0.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             ToolTile(Ico.HEART, "Кръвно и тегло",
@@ -236,7 +251,8 @@ fun ToolsGrid(pid: String, modifier: Modifier = Modifier) {
             ToolTile(Ico.DROP, "Кръводаряване",
                 when { next == null -> "Кога и как влияе"; !next.isAfter(LocalDate.now()) -> "Можеш да дариш"; else -> "След ${dateBg(next.toString())}" },
                 Modifier.weight(1f).appear(2)) { Ui.go(Screen.Donations) }
-            ToolTile(Ico.USER, "Профил и режим", bg.anastasov.izsledvaniya.data.Diet.label(Store.profile(pid).diet), Modifier.weight(1f).appear(3)) { Ui.go(Screen.Profile(pid)) }
+            val vs = Store.visitsOf(pid)
+            ToolTile(Ico.STETH, "Прегледи", if (vs.isEmpty()) "При лекари, с файлове" else "${vs.size} · последен ${dateBg(vs.first().date)}", Modifier.weight(1f).appear(3)) { Ui.go(Screen.Visits) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             ToolTile(Ico.CALC, "Калкулатори", "HOMA, eGFR, единици…", Modifier.weight(1f).appear(2)) { Ui.go(Screen.Calc) }

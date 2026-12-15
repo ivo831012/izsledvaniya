@@ -61,6 +61,8 @@ sealed class Screen {
     data class Profile(val id: String) : Screen()
     object Vitals : Screen()
     object Donations : Screen()
+    object Visits : Screen()
+    data class Visit(val id: String?) : Screen()
     object Meds : Screen()
     object Calc : Screen()
     object Panels : Screen()
@@ -188,8 +190,8 @@ private fun Screen.depth(): Int = when (this) {
     Screen.Settings, is Screen.System, is Screen.Test, is Screen.Slip -> 1
     is Screen.Browser -> 2
     is Screen.Review -> 3
-    Screen.Summary, Screen.Search, is Screen.Profile, Screen.Vitals, Screen.Donations, Screen.Meds, Screen.Calc, Screen.Panels -> 1
-    is Screen.Panel -> 2
+    Screen.Summary, Screen.Search, is Screen.Profile, Screen.Vitals, Screen.Donations, Screen.Visits, Screen.Meds, Screen.Calc, Screen.Panels -> 1
+    is Screen.Panel, is Screen.Visit -> 2
     is Screen.Marker, is Screen.Compare -> 2
 }
 
@@ -248,6 +250,8 @@ fun App() {
                 is Screen.Profile -> ProfileScreen(s.id)
                 Screen.Vitals -> VitalsScreen()
                 Screen.Donations -> DonationsScreen()
+                Screen.Visits -> VisitsScreen()
+                is Screen.Visit -> VisitScreen(s.id)
                 Screen.Meds -> MedsScreen()
                 Screen.Calc -> CalcScreen()
                 Screen.Panels -> PanelsScreen()
