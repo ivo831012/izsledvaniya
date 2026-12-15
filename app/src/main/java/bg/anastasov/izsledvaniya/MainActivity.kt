@@ -20,6 +20,17 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         )
         super.onCreate(savedInstanceState)
+        // A crash is written down, so it can be sent next time.
+        val prev = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            runCatching {
+                java.io.File(filesDir, "crash.txt").writeText(
+                    "Изследвания ${packageManager.getPackageInfo(packageName, 0).versionName} · Android ${android.os.Build.VERSION.RELEASE} · ${android.os.Build.MODEL}\n" +
+                        java.time.LocalDateTime.now() + "\n\n" + android.util.Log.getStackTraceString(e)
+                )
+            }
+            prev?.uncaughtException(t, e)
+        }
         Store.init(this)
         runCatching { bg.anastasov.izsledvaniya.data.Reminders.schedule(this) }
         handle(intent)

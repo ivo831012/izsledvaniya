@@ -15,6 +15,8 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -22,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
@@ -289,6 +292,7 @@ fun App() {
         }
 
         AddSheet(visible = Ui.sheet, onClose = { Ui.sheet = false })
+        CrashCard()
 
         Ui.pick?.let { (hint, done) -> MarkerPicker(hint, { Ui.pick = null }) { id -> Ui.pick = null; done(id) } }
 
@@ -308,3 +312,28 @@ fun App() {
     }
 }
 
+
+/** After a crash: offer to send what happened (only the error, no results). */
+@Composable
+private fun CrashCard() {
+    val ctx = LocalContext.current
+    val f = remember { java.io.File(ctx.filesDir, "crash.txt") }
+    var show by remember { mutableStateOf(f.exists()) }
+    if (!show) return
+    Box(Modifier.fillMaxSize().background(C.ink.copy(alpha = 0.5f)), contentAlignment = Alignment.Center) {
+        Column(
+            Modifier.padding(24.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp)).background(C.card).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            T("Приложението спря неочаквано", 20.sp, 900, C.ink)
+            T("Изпрати ми отчета — в него е само грешката, без твоите резултати. Така ще я оправя.", 15.sp, 500, C.muted, line = 21.sp)
+            BigButton("Изпрати отчета", Ico.SHARE, onClick = {
+                val text = runCatching { f.readText() }.getOrDefault("")
+                val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, text)
+                ctx.startActivity(android.content.Intent.createChooser(send, "Изпрати отчета").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                f.delete(); show = false
+            }, bg = C.ink, fg = C.paper)
+            T("Не сега", 15.sp, 700, C.blueText, Modifier.tap { f.delete(); show = false }.padding(6.dp))
+        }
+    }
+}

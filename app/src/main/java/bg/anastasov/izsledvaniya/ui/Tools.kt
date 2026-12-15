@@ -503,9 +503,10 @@ fun MedsScreen() {
     val offered = remember { androidx.compose.runtime.mutableStateListOf<AptMed>() }
     val chosen = remember { androidx.compose.runtime.mutableStateListOf<String>() }
     val fromApt = rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
+        r.data?.getStringExtra("error")?.let { Ui.toast = "„Аптечка“ върна грешка: $it"; return@rememberLauncherForActivityResult }
         val json = r.data?.getStringExtra("meds")
-        if (json == null) { Ui.toast = "Обнови „Аптечка“ до последната версия"; return@rememberLauncherForActivityResult }
-        val a = org.json.JSONArray(json)
+        if (json == null) { Ui.toast = "„Аптечка“ не отговори — обнови я до последната версия"; return@rememberLauncherForActivityResult }
+        val a = runCatching { org.json.JSONArray(json) }.getOrElse { Ui.toast = "Не разбрах отговора на „Аптечка“"; return@rememberLauncherForActivityResult }
         offered.clear(); chosen.clear()
         for (i in 0 until a.length()) a.getJSONObject(i).let { o ->
             val times = o.optJSONArray("times")?.let { t -> (0 until t.length()).map { t.getString(it) } }.orEmpty()
