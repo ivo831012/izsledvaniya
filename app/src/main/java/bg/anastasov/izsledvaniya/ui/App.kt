@@ -125,7 +125,8 @@ object Ui {
                 busy = "Търся QR кода…"
                 val qr = Reader.qr(ctx, uri)
                 busy = null
-                var login = bg.anastasov.izsledvaniya.data.SlipReader.read(text)
+                val ml = runCatching { Reader.mlText(ctx, uri) }.getOrDefault("")
+                var login = bg.anastasov.izsledvaniya.data.SlipReader.fix(bg.anastasov.izsledvaniya.data.SlipReader.read(text), ml)
                 if (qr != null) {
                     val fromQr = bg.anastasov.izsledvaniya.data.SlipReader.read(qr)
                     login = login.copy(

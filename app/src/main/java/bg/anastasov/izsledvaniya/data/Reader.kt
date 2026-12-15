@@ -94,6 +94,19 @@ object Reader {
         }
     }
 
+    /** Google's on-device text reader: much surer of digits than Tesseract (a dotted 0 is not an 8). Latin letters only. */
+    suspend fun mlText(ctx: Context, uri: Uri): String {
+        val bmp = withContext(Dispatchers.Default) { loadBitmap(ctx, uri, 2000) } ?: return ""
+        val rec = com.google.mlkit.vision.text.TextRecognition.getClient(com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS)
+        return try {
+            suspendCancellableCoroutine { cont ->
+                rec.process(InputImage.fromBitmap(bmp, 0))
+                    .addOnSuccessListener { cont.resume(it.text) }
+                    .addOnFailureListener { cont.resume("") }
+            }
+        } catch (e: Exception) { "" } finally { rec.close() }
+    }
+
     /** The QR code on a lab slip, if there is one (often a link straight to the results). */
     suspend fun qr(ctx: Context, uri: Uri): String? {
         val bmp = withContext(Dispatchers.Default) { loadBitmap(ctx, uri, 1600) } ?: return null

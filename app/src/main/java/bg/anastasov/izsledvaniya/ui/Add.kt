@@ -56,6 +56,7 @@ import androidx.core.content.FileProvider
 import bg.anastasov.izsledvaniya.data.LabTest
 import bg.anastasov.izsledvaniya.data.Labs
 import bg.anastasov.izsledvaniya.data.Markers
+import bg.anastasov.izsledvaniya.data.Parser
 import bg.anastasov.izsledvaniya.data.Reader
 import bg.anastasov.izsledvaniya.data.Slip
 import bg.anastasov.izsledvaniya.data.SlipLogin
@@ -219,6 +220,7 @@ fun BrowserScreen(lab: String, user: String, pass: String, slipId: String?, star
     var events by remember { mutableStateOf(0) }
     var gotPdf by remember { mutableStateOf(false) }
     var pressed by remember { mutableStateOf(false) }
+    var autoText by remember { mutableStateOf(false) }
     fun sendRecord() {
         val w = web ?: return
         w.evaluateJavascript(bg.anastasov.izsledvaniya.data.Diag.snapshot) { snap ->
@@ -365,6 +367,21 @@ fun BrowserScreen(lab: String, user: String, pass: String, slipId: String?, star
                                 }
                             }
                             tryPress(20)
+                            // Цибалаб (iLab): after the login there is only a menu — go on to the results.
+                            if (url.contains("mdlcibalab") && url.contains("PatHome.aspx", ignoreCase = true)) {
+                                bg.anastasov.izsledvaniya.data.Diag.add("АВТОМАТИЧНО", "отивам на PatResult.aspx")
+                                view.loadUrl(url.substringBefore("PatHome") + "PatResult.aspx")
+                                return
+                            }
+                            // Any page that already shows a table of results is read on its own.
+                            view.postDelayed({
+                                if (!gotPdf && !autoText) view.evaluateJavascript(Labs.textScript) { res ->
+                                    val text = runCatching { JSONArray("[$res]").getString(0) }.getOrDefault("")
+                                    val n = Parser.parse(text).readings.size
+                                    bg.anastasov.izsledvaniya.data.Diag.add("ТЕКСТ", "$n показателя на ${view.url}")
+                                    if (n >= 5 && !gotPdf && !autoText) { autoText = true; Ui.openText(text, "Сайт", slipId, lab) }
+                                }
+                            }, 4000)
                             loading = false
                             title = view.title ?: url
                             view.evaluateJavascript(Labs.fillScript(user, pass, submit = true), null)

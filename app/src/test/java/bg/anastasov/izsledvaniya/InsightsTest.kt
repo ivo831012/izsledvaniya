@@ -67,3 +67,17 @@ class DietTest {
         assertEquals(56L, bg.anastasov.izsledvaniya.data.Donor.gapDays("whole"))
     }
 }
+
+class SlipTableTest {
+    @Test
+    fun cibalabTableAndDottedZero() {
+        val s = bg.anastasov.izsledvaniya.data.SlipReader
+        val text = "Медицинска лаборатория Цибалаб\nИван Иванов\nПотребител ID Парола\n1-22334455 | 70118803\n"
+        val l = s.read(text)
+        assertEquals("1-22334455", l.user)
+        assertEquals("70118803", l.pass)
+        // Tesseract saw 8 instead of a dotted 0; ML Kit read it right.
+        val fixed = s.fix(l.copy(pass = "78118883"), "Potrebitel ID Parola\n1-22334455 70118803")
+        assertEquals("70118803", fixed.pass)
+    }
+}

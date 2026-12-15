@@ -341,11 +341,23 @@ object SlipReader {
     private val userKeys = listOf("потребител", "username", "user", "login", "потр", "код", "номер", "№", " id")
     private val passKeys = listOf("парола", "password", "pass", "пин", "pin")
 
-    // The login itself: a run of 4+ letters/digits. Short words such as "ID" (often read as "10") are skipped.
-    private val token = Regex("[A-Za-z0-9]{4,}")
+    // The login itself: 4+ letters/digits, hyphens allowed inside ("1-11257094"). Short words such as "ID" are skipped.
+    private val token = Regex("[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*").let { r -> object { fun find(s: String) = r.findAll(s).firstOrNull { it.value.length >= 4 }; fun all(s: String) = r.findAll(s).filter { it.value.length >= 4 }.toList() } }
 
     fun read(text: String): SlipLogin {
         val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        // A table: "Потребител ID | Парола" on one line, both values under it in the same order.
+        for ((i, l) in lines.withIndex()) {
+            val low = l.lowercase()
+            val u = userKeys.filter { it != " id" }.map { low.indexOf(it) }.filter { it >= 0 }.minOrNull() ?: continue
+            val p = passKeys.map { low.indexOf(it) }.filter { it >= 0 }.minOrNull() ?: continue
+            if (token.all(l).isNotEmpty()) continue // values are on this same line
+            val vals = lines.getOrNull(i + 1)?.let { token.all(it) }.orEmpty()
+            if (vals.size >= 2) {
+                val (first, second) = vals[0].value to vals[1].value
+                return SlipLogin(Parser.detectLab(text), if (u < p) first else second, if (u < p) second else first)
+            }
+        }
         fun valueAfter(keys: List<String>, skipLine: Int = -1): Pair<String, Int> {
             for ((i, l) in lines.withIndex()) {
                 if (i == skipLine) continue
@@ -365,5 +377,23 @@ object SlipReader {
             user = Regex("\\d{5,}").findAll(text).maxByOrNull { it.value.length }?.value.orEmpty()
         }
         return SlipLogin(Parser.detectLab(text), user, pass)
+    }
+
+    private val confusable = mapOf('0' to "8ODQ69", '8' to "0B3", '1' to "7lI", '5' to "6S", '6' to "50", '9' to "0")
+
+    /** Two readers disagree on a digit or two (a dotted 0 read as 8): trust ML Kit's same-shaped token. */
+    fun fix(login: SlipLogin, ml: String): SlipLogin {
+        if (ml.isBlank()) return login
+        val cands = token.all(ml).map { it.value }
+        fun best(v: String): String {
+            if (v.isEmpty()) return v
+            return cands.filter { it.length == v.length && it != v }.firstOrNull { c ->
+                val diff = c.indices.filter { c[it] != v[it] }
+                diff.size in 1..3 && diff.all { i -> confusable[c[i]]?.contains(v[i]) == true || confusable[v[i]]?.contains(c[i]) == true }
+            } ?: v
+        }
+        // Also: Tesseract lost the "1-" in front, ML Kit has it.
+        fun prefix(v: String) = cands.firstOrNull { it.length > v.length && it.endsWith(v) && it.contains('-') } ?: v
+        return login.copy(user = prefix(best(login.user)), pass = best(login.pass))
     }
 }
