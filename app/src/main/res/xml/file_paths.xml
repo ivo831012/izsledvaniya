@@ -3,4 +3,5 @@
     <cache-path name="update" path="update/" />
     <cache-path name="photo" path="photo/" />
     <cache-path name="report" path="report/" />
+    <cache-path name="diag" path="diag/" />
 </paths>

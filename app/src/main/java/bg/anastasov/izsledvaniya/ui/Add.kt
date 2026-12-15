@@ -214,6 +214,17 @@ fun BrowserScreen(lab: String, user: String, pass: String, slipId: String?, star
     var noForm by remember { mutableStateOf(false) }
     val errors = remember { mutableStateListOf<String>() }
     var diag by remember { mutableStateOf<String?>(null) }
+    // Everything the site does is recorded, so it can be sent for checking.
+    remember { bg.anastasov.izsledvaniya.data.Diag.start(lab, user, pass); 0 }
+    var events by remember { mutableStateOf(0) }
+    fun sendRecord() {
+        val w = web ?: return
+        w.evaluateJavascript(bg.anastasov.izsledvaniya.data.Diag.snapshot) { snap ->
+            bg.anastasov.izsledvaniya.data.Diag.add("СНИМКА НА СТРАНИЦАТА", runCatching { JSONArray("[$snap]").getString(0) }.getOrDefault(snap))
+            bg.anastasov.izsledvaniya.data.Diag.add("ГРЕШКИ", errors.joinToString(" | "))
+            bg.anastasov.izsledvaniya.data.Diag.share(ctx)
+        }
+    }
     fun diagnose() {
         web?.evaluateJavascript(
             "(function(){var i=document.querySelectorAll('input').length;var t=(document.body&&document.body.innerText||'').trim().length;" +
@@ -261,6 +272,11 @@ fun BrowserScreen(lab: String, user: String, pass: String, slipId: String?, star
                 }
             }
             @android.webkit.JavascriptInterface
+            fun log(json: String) {
+                bg.anastasov.izsledvaniya.data.Diag.add("JS", json)
+                android.os.Handler(android.os.Looper.getMainLooper()).post { events = bg.anastasov.izsledvaniya.data.Diag.count() }
+            }
+            @android.webkit.JavascriptInterface
             fun fail(msg: String) {
                 android.os.Handler(android.os.Looper.getMainLooper()).post { Ui.busy = null; takeText() }
             }
@@ -302,6 +318,8 @@ fun BrowserScreen(lab: String, user: String, pass: String, slipId: String?, star
                     webChromeClient = object : android.webkit.WebChromeClient() {
                         override fun onProgressChanged(view: WebView, p: Int) { progress = p }
                         override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean {
+                            if (m.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR || m.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.WARNING)
+                                bg.anastasov.izsledvaniya.data.Diag.add("КОНЗОЛА", m.messageLevel().name + " " + m.message() + " @" + m.sourceId() + ":" + m.lineNumber())
                             if (m.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR) {
                                 errors += m.message().take(160); if (errors.size > 6) errors.removeAt(0)
                             }
@@ -310,7 +328,19 @@ fun BrowserScreen(lab: String, user: String, pass: String, slipId: String?, star
                     }
                     android.webkit.CookieManager.getInstance().setAcceptCookie(true)
                     webViewClient = object : WebViewClient() {
+                        override fun shouldInterceptRequest(view: WebView, req: android.webkit.WebResourceRequest): android.webkit.WebResourceResponse? {
+                            bg.anastasov.izsledvaniya.data.Diag.add("ЗАЯВКА", req.method + " " + req.url + (if (req.isForMainFrame) " (страница)" else "") + " accept=" + (req.requestHeaders["Accept"] ?: ""))
+                            return null
+                        }
+                        override fun onReceivedHttpError(view: WebView, req: android.webkit.WebResourceRequest, resp: android.webkit.WebResourceResponse) {
+                            bg.anastasov.izsledvaniya.data.Diag.add("HTTP ГРЕШКА", "${resp.statusCode} ${req.url}")
+                        }
+                        override fun onReceivedError(view: WebView, req: android.webkit.WebResourceRequest, err: android.webkit.WebResourceError) {
+                            bg.anastasov.izsledvaniya.data.Diag.add("ГРЕШКА", "${err.errorCode} ${err.description} ${req.url}")
+                        }
                         override fun onPageFinished(view: WebView, url: String) {
+                            bg.anastasov.izsledvaniya.data.Diag.add("ЗАРЕДЕНА", url)
+                            view.evaluateJavascript(bg.anastasov.izsledvaniya.data.Diag.hook, null)
                             loading = false
                             title = view.title ?: url
                             view.evaluateJavascript(Labs.fillScript(user, pass, submit = true), null)
@@ -326,10 +356,18 @@ fun BrowserScreen(lab: String, user: String, pass: String, slipId: String?, star
                                 }
                             }, 8000)
                         }
-                        override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) { loading = true }
+                        override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                            loading = true
+                            bg.anastasov.izsledvaniya.data.Diag.add("ОТВАРЯ", url)
+                            view.evaluateJavascript(bg.anastasov.izsledvaniya.data.Diag.hook, null)
+                        }
                     }
                     addJavascriptInterface(bridge, "IzsBridge")
-                    setDownloadListener { url, ua, _, mime, _ ->
+                    // Hook the requests before the site's own code runs, in every frame.
+                    if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT))
+                        runCatching { androidx.webkit.WebViewCompat.addDocumentStartJavaScript(this, bg.anastasov.izsledvaniya.data.Diag.hook, setOf("*")) }
+                    setDownloadListener { url, ua, cd, mime, len ->
+                        bg.anastasov.izsledvaniya.data.Diag.add("СВАЛЯНЕ", "$mime $len $cd ${url.take(300)}")
                         if (url.startsWith("blob:") || url.startsWith("data:")) {
                             Ui.busy = "Свалям резултата…"
                             evaluateJavascript(Labs.fetchScript(url), null)
@@ -368,6 +406,15 @@ fun BrowserScreen(lab: String, user: String, pass: String, slipId: String?, star
             } else Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 T("Влез, отвори резултата и натисни „Вземи резултата“.", 13.sp, 500, C.muted, Modifier.weight(1f), line = 18.sp)
                 T("Празно е?", 13.sp, 700, C.blueText, Modifier.tap { noForm = true; diagnose() })
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(14.dp)).background(C.blueSoft).tap(scaleTo = 0.98f) { sendRecord() }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(Modifier.size(10.dp).clip(CircleShape).background(C.red))
+                T("  Записвам · $events събития", 13.sp, 700, C.ink, Modifier.weight(1f))
+                T("Изпрати записа", 13.sp, 900, C.blueText)
             }
             diag?.let { T(it, 11.sp, 500, C.muted, Modifier.padding(bottom = 8.dp), line = 15.sp) }
             BigButton("Вземи резултата", Ico.CHECK, onClick = { take() })
