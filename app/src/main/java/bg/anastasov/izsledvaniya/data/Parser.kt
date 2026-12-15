@@ -437,3 +437,115 @@ data class Word(val text: String, val left: Int, val top: Int, val right: Int, v
     val cy get() = (top + bottom) / 2.0
     val h get() = (bottom - top).toDouble()
 }
+
+/** Puts text pieces with their corners back into rows, undoing the tilt of the photo. */
+object Rows {
+    class Piece(val text: String, val x0: Double, val y0: Double, val x1: Double, val y1: Double, val h: Double)
+
+    fun join(pieces: List<Piece>): String {
+        if (pieces.isEmpty()) return ""
+        // The tilt: the median slope of the longer pieces.
+        val slopes = pieces.filter { it.x1 - it.x0 > 60 }.map { (it.y1 - it.y0) / (it.x1 - it.x0) }.sorted()
+        val k = if (slopes.isEmpty()) 0.0 else slopes[slopes.size / 2]
+        val h = pieces.map { Math.abs(it.h) }.sorted()[pieces.size / 2].coerceAtLeast(8.0)
+        // Where each piece would be on a straight sheet.
+        val placed = pieces.map { p -> p to ((p.y0 + Math.abs(p.h) / 2) - k * p.x0) }.sortedBy { it.second }
+        val rows = ArrayList<MutableList<Pair<Piece, Double>>>()
+        for (pp in placed) {
+            val last = rows.lastOrNull()
+            if (last != null && pp.second - last.map { it.second }.average() < 0.6 * h) last += pp else rows += mutableListOf(pp)
+        }
+        return rows.joinToString("\n") { r -> r.sortedBy { it.first.x0 }.joinToString(" ") { it.first.text } }
+    }
+}
+
+/**
+ * A photographed sheet read twice — Tesseract (Cyrillic names) and ML Kit (sure digits) — and merged:
+ * the same digits with a decimal point win, values that make no sense against the norm are fixed.
+ */
+object PhotoMerge {
+    private val numRe = Regex("\\d+(?:[.,]\\d+)?")
+    private fun digits(s: String) = s.filter { it.isDigit() }.trimStart('0').ifEmpty { "0" }
+    private fun digits(v: Double): String = digits(plain(v))
+    private fun plain(v: Double): String = java.math.BigDecimal(v).setScale(6, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+
+    private fun plausible(r: Reading): Boolean {
+        val lo = r.lo; val hi = r.hi
+        if (r.text != null) return true
+        return when {
+            lo != null && hi != null -> r.value >= lo * 0.3 && r.value <= hi * 3
+            hi != null -> r.value <= hi * 6
+            lo != null -> r.value >= lo * 0.2 && r.value <= lo * 50
+            else -> true
+        }
+    }
+
+    /** "478" for a norm of 4.30–5.75 is 4.78: the decimal point was lost. */
+    fun fixScale(r: Reading): Reading {
+        if (r.text != null || plausible(r) || r.value != Math.floor(r.value)) return r
+        for (k in 1..3) {
+            val v = r.value / Math.pow(10.0, k.toDouble())
+            if (plausible(r.copy(value = v))) return r.copy(value = Math.round(v * 1000) / 1000.0)
+        }
+        return r
+    }
+
+    /** Numbers ML Kit saw with a decimal point, by their digits. */
+    private fun dotted(ml: String): Map<String, List<Double>> = numRe.findAll(ml).map { it.value }
+        .filter { it.contains('.') || it.contains(',') }.mapNotNull { s -> s.replace(',', '.').toDoubleOrNull()?.let { digits(s) to it } }
+        .groupBy({ it.first }, { it.second })
+
+    private fun pick(r: Reading, dots: Map<String, List<Double>>, intsSeen: Set<String>): Reading {
+        if (r.text != null) return r
+        var out = r
+        fun fix(v: Double?): Double? {
+            if (v == null || v != Math.floor(v)) return v
+            val key = digits(v)
+            if (plain(v) in intsSeen) return v
+            return dots[key]?.distinct()?.singleOrNull() ?: v
+        }
+        out = out.copy(lo = fix(out.lo), hi = fix(out.hi))
+        if (out.value == Math.floor(out.value)) {
+            val c = dots[digits(out.value)]?.distinct().orEmpty()
+            val best = c.filter { plausible(out.copy(value = it)) }.minByOrNull { cand ->
+                val mid = listOfNotNull(out.lo, out.hi).average().takeIf { !it.isNaN() } ?: cand
+                Math.abs(Math.log((cand + 1e-6) / (mid + 1e-6)))
+            } ?: c.singleOrNull()?.takeIf { plain(out.value) !in intsSeen }
+            if (best != null) out = out.copy(value = best)
+        }
+        return fixScale(out)
+    }
+
+    fun merge(tess: ParsedSheet, mlRows: String): List<Reading> {
+        val ml = Parser.parse(mlRows)
+        val dots = dotted(mlRows)
+        val ints = numRe.findAll(mlRows).map { it.value }.filter { !it.contains('.') && !it.contains(',') }.toSet()
+        val byMl = ml.readings.associateBy { it.markerId }
+        val out = ArrayList<Reading>()
+        for (t in tess.readings) {
+            val m = byMl[t.markerId]
+            out += when {
+                m == null -> pick(t, dots, ints)
+                t.text != null || m.text != null -> t
+                digits(t.value) == digits(m.value) -> m.copy(lo = m.lo ?: t.lo, hi = m.hi ?: t.hi, unit = t.unit.ifEmpty { m.unit }, raw = t.raw)
+                !plausible(t) && plausible(m.copy(lo = m.lo ?: t.lo, hi = m.hi ?: t.hi)) -> m.copy(lo = m.lo ?: t.lo, hi = m.hi ?: t.hi, unit = t.unit.ifEmpty { m.unit }, raw = t.raw)
+                else -> pick(t, dots, ints)
+            }
+        }
+        // What only ML Kit found (Latin names: /HGB, /RBC…).
+        ml.readings.filter { r -> out.none { it.markerId == r.markerId } && !Markers.isCustom(r.markerId) }.forEach { out += fixScale(it) }
+        return out
+    }
+}
+
+object Num {
+    /** Two decimals for ordinary values, more for small ones (тромбокрит 0,0026), never scientific notation. */
+    fun show(v: Double): String {
+        if (v.isNaN() || v.isInfinite()) return "—"
+        val a = Math.abs(v)
+        val places = when { a == 0.0 -> 0; a >= 1 -> 2; a >= 0.1 -> 3; a >= 0.01 -> 4; else -> 5 }
+        return java.math.BigDecimal(v).setScale(places, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString().replace('.', ',')
+    }
+    /** The exact value, for editing (no rounding). */
+    fun exact(v: Double): String = java.math.BigDecimal(v.toString()).stripTrailingZeros().toPlainString().replace('.', ',')
+}

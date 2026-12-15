@@ -22,10 +22,7 @@ object Report {
     private val red = Color.rgb(200, 30, 36); private val blue = Color.rgb(26, 111, 160)
     private val sky = Color.rgb(44, 153, 214); private val zone = Color.rgb(191, 224, 242); private val line = Color.rgb(227, 237, 245)
 
-    private fun fmt(v: Double): String {
-        val r = Math.round(v * 100) / 100.0
-        return if (r == Math.floor(r)) r.toLong().toString() else r.toString().replace('.', ',')
-    }
+    private fun fmt(v: Double): String = Num.show(v)
     private fun bg(iso: String) = iso.split("-").let { if (it.size == 3) "${it[2]}.${it[1]}.${it[0]}" else iso }
     private fun norm(r: Reading) = when {
         r.lo != null && r.hi != null -> "${fmt(r.lo)}–${fmt(r.hi)}"

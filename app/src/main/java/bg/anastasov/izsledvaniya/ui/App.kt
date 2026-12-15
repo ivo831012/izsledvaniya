@@ -96,13 +96,14 @@ object Ui {
         if (uris.isEmpty()) return
         if (uris.size == 1) { readFile(ctx, scope, uris[0], "image/*"); return }
         scope.launch {
-            val sb = StringBuilder()
+            val sb = StringBuilder(); val mlb = StringBuilder()
             uris.forEachIndexed { i, u ->
                 busy = "Разпознавам страница ${i + 1} от ${uris.size}…"
                 sb.append(Reader.ocr(ctx, u)).append('\n')
+                mlb.append(runCatching { Reader.mlRows(ctx, u) }.getOrDefault("")).append('\n')
             }
             busy = null
-            deliver(sb.toString(), "Снимки")
+            deliverPhoto(sb.toString(), mlb.toString(), "Снимки")
         }
     }
 
@@ -151,8 +152,25 @@ object Ui {
                 go(Screen.Slip(login))
                 return@launch
             }
-            deliver(text, if (isPdf) "PDF" else "Снимка")
+            if (isPdf) { deliver(text, "PDF"); return@launch }
+            busy = "Проверявам цифрите…"
+            val ml = runCatching { Reader.mlRows(ctx, uri) }.getOrDefault("")
+            busy = null
+            deliverPhoto(text, ml, "Снимка")
         }
+    }
+
+    /** A photo: Tesseract's reading checked against ML Kit's digits. */
+    private fun deliverPhoto(text: String, ml: String, source: String) {
+        val tess = Parser.parse(text)
+        val merged = bg.anastasov.izsledvaniya.data.PhotoMerge.merge(tess, ml)
+        if (appendPage) {
+            appendPage = false
+            if (merged.isEmpty()) toast = "На тази страница не намерих показатели" else pageAdd = bg.anastasov.izsledvaniya.data.ParsedSheet(merged, tess.date, tess.lab)
+            return
+        }
+        if (merged.isEmpty()) { toast = "Не успях да прочета нищо — опитай пак с по-ясна снимка"; return }
+        go(Screen.Review(Draft(merged, tess.date ?: Parser.parse(ml).date, tess.lab ?: Parser.parse(ml).lab, source)))
     }
 
     fun openText(text: String, source: String, slipId: String? = null, labHint: String? = null) {

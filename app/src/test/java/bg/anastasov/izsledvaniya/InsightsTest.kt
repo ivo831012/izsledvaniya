@@ -134,3 +134,54 @@ class VitDTest {
         assertEquals(214.0, r.first { it.markerId == "b12" }.value, 1e-9)
     }
 }
+
+class PhotoMergeTest {
+    @Test
+    fun lostDecimalPointsComeBack() {
+        val P = bg.anastasov.izsledvaniya.data.Parser
+        // Tesseract on a tilted photo: the points are gone.
+        val tess = P.parse("Еритроцити/RBC abs count 478 T/l 430 - 575\nЕозинофилни гранулоцити/ЕО % 31 % 05 - 55\nКалий 44 mmol/l 35 - 51\nХемоглобин/HGB 154 g/l 135 - 172\nДевиация на еритроцитното разпределение/RDW-CV 135 % 115 - 15")
+        // ML Kit: Cyrillic is garbage, digits are right.
+        val ml = "Epurpoumu/RBC abs count 4.78 T/l 4.30 - 5.75\nE03NHO/EO % 3.1 % 0.5 - 5.5\nKanuu 4.4 mmol/l 3.5 - 5.1\nXemornoGuH/HGB 154 g/l 135 - 172\nRDW-CV 13.5 % 11.5 - 15"
+        val r = bg.anastasov.izsledvaniya.data.PhotoMerge.merge(tess, ml).associateBy { it.markerId }
+        assertEquals(4.78, r["rbc"]!!.value, 1e-9)
+        assertEquals(4.30, r["rbc"]!!.lo!!, 1e-9)
+        assertEquals(3.1, r["eos"]!!.value, 1e-9)
+        assertEquals(4.4, r["k"]!!.value, 1e-9)
+        assertEquals(154.0, r["hgb"]!!.value, 1e-9)
+        assertEquals(13.5, r["rdw"]!!.value, 1e-9)
+    }
+
+    @Test
+    fun scaleFixWithoutMlKit() {
+        val r = bg.anastasov.izsledvaniya.data.Reading("sg", 1025.0, "", 1.005, 1.030, "")
+        assertEquals(1.025, bg.anastasov.izsledvaniya.data.PhotoMerge.fixScale(r).value, 1e-9)
+        val ok = bg.anastasov.izsledvaniya.data.Reading("hgb", 154.0, "g/L", 135.0, 172.0, "")
+        assertEquals(154.0, bg.anastasov.izsledvaniya.data.PhotoMerge.fixScale(ok).value, 1e-9)
+    }
+
+    @Test
+    fun tiltedPiecesBecomeRows() {
+        val R = bg.anastasov.izsledvaniya.data.Rows
+        // Two rows, the photo turned down to the right by about 3 degrees.
+        val s = R.join(listOf(
+            bg.anastasov.izsledvaniya.data.Rows.Piece("HGB", 100.0, 100.0, 300.0, 110.0, 30.0), bg.anastasov.izsledvaniya.data.Rows.Piece("154", 800.0, 135.0, 860.0, 138.0, 30.0),
+            bg.anastasov.izsledvaniya.data.Rows.Piece("RBC", 100.0, 160.0, 300.0, 170.0, 30.0), bg.anastasov.izsledvaniya.data.Rows.Piece("4.78", 800.0, 195.0, 870.0, 198.0, 30.0)))
+        assertEquals("HGB 154\nRBC 4.78", s)
+    }
+}
+
+class NumTest {
+    @Test
+    fun smallValuesKeepTheirDigits() {
+        val N = bg.anastasov.izsledvaniya.data.Num
+        assertEquals("0,0026", N.show(0.0026))
+        assertEquals("4,78", N.show(4.78))
+        assertEquals("154", N.show(154.0))
+        assertEquals("0,455", N.show(0.455))
+        assertEquals("0,0026", N.exact(0.0026))
+        val r = bg.anastasov.izsledvaniya.data.Parser.parse("Тромбокрит/Platelet hematocrit=PCT 0.0026 l/l 0.0015 - 0.45").readings.first()
+        assertEquals(0.0026, r.value, 1e-12)
+        assertEquals(0.0015, r.lo!!, 1e-12)
+    }
+}

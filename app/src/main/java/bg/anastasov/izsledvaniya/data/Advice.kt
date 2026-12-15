@@ -80,10 +80,7 @@ object Alerts {
         return out.sortedBy { it.first }.map { it.second to it.third }
     }
 
-    private fun fmt(v: Double): String {
-        val r = Math.round(v * 100) / 100.0
-        return if (r == Math.floor(r)) r.toLong().toString() else r.toString().replace('.', ',')
-    }
+    private fun fmt(v: Double): String = Num.show(v)
 }
 
 object Insights {

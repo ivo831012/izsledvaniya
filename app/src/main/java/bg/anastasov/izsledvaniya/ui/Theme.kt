@@ -154,10 +154,8 @@ fun Icon(d: String, color: Color, size: Dp = 22.dp, stroke: Float = 2f, modifier
     }
 }
 
-fun fmt(v: Double): String {
-    val r = Math.round(v * 100) / 100.0
-    return if (r == Math.floor(r) && r < 1e9) r.toLong().toString() else r.toString().replace('.', ',').trimEnd('0').trimEnd(',')
-}
+/** A number as people write it: 4,78 · 154 · 0,0026 — small values keep the digits that matter. */
+fun fmt(v: Double): String = bg.anastasov.izsledvaniya.data.Num.show(v)
 
 fun dateBg(iso: String): String {
     val p = iso.split("-"); if (p.size != 3) return iso

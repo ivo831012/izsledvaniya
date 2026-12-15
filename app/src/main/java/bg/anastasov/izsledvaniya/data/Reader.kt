@@ -107,6 +107,27 @@ object Reader {
         } catch (e: Exception) { "" } finally { rec.close() }
     }
 
+    /**
+     * ML Kit's lines put back into the rows of the sheet (a photo is often a little turned): the text of each table row
+     * from left to right. ML Kit reads digits and decimal points far better than Tesseract.
+     */
+    suspend fun mlRows(ctx: Context, uri: Uri): String {
+        val bmp = withContext(Dispatchers.Default) { loadBitmap(ctx, uri, 2400) } ?: return ""
+        val rec = com.google.mlkit.vision.text.TextRecognition.getClient(com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS)
+        val lines: List<com.google.mlkit.vision.text.Text.Line> = try {
+            suspendCancellableCoroutine { cont ->
+                rec.process(InputImage.fromBitmap(bmp, 0))
+                    .addOnSuccessListener { t -> cont.resume(t.textBlocks.flatMap { it.lines }) }
+                    .addOnFailureListener { cont.resume(emptyList()) }
+            }
+        } catch (e: Exception) { emptyList() } finally { rec.close() }
+        return Rows.join(lines.mapNotNull { l ->
+            val p = l.cornerPoints ?: return@mapNotNull null
+            if (p.size < 4) return@mapNotNull null
+            Rows.Piece(l.text, p[0].x.toDouble(), p[0].y.toDouble(), p[1].x.toDouble(), p[1].y.toDouble(), p[3].y.toDouble() - p[0].y.toDouble())
+        })
+    }
+
     /** Words with their place on the photo (ML Kit), for slips where the labels do not read well. */
     suspend fun mlWords(ctx: Context, uri: Uri): List<Word> {
         val bmp = withContext(Dispatchers.Default) { loadBitmap(ctx, uri, 2000) } ?: return emptyList()

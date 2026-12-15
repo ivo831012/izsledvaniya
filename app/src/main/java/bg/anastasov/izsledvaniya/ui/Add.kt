@@ -495,7 +495,7 @@ fun BrowserScreen(lab: String, user: String, pass: String, slipId: String?, star
 private class Row4(id: String, val orig: bg.anastasov.izsledvaniya.data.Reading) {
     var markerId by mutableStateOf(id)
     val unit = orig.unit; val lo = orig.lo; val hi = orig.hi
-    var value by mutableStateOf(orig.text ?: fmt(orig.value))
+    var value by mutableStateOf(orig.text ?: bg.anastasov.izsledvaniya.data.Num.exact(orig.value))
 
     /** The reading as edited: a changed number is a number; word results stay words. */
     fun toReading(): bg.anastasov.izsledvaniya.data.Reading? = raw()?.copy(markerId = markerId)
