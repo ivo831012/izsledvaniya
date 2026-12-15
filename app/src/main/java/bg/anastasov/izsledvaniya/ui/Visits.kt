@@ -147,6 +147,7 @@ fun VisitScreen(id: String?) {
     var booked by remember { mutableStateOf(v0?.booked ?: true) }
     val files = remember { mutableStateListOf<Attachment>().apply { addAll(v0?.files.orEmpty()) } }
     var confirmDelete by remember { mutableStateOf(false) }
+    var saved by remember { mutableStateOf(false) }
     val dir = remember { File(ctx.filesDir, "visits/$vid").apply { mkdirs() } }
     val ask = rememberNotifyAsk()
 
@@ -188,7 +189,6 @@ fun VisitScreen(id: String?) {
     }
 
     // A new visit left without saving takes its files with it.
-    var saved by remember { mutableStateOf(false) }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { if (v0 == null && !saved) dir.deleteRecursively() } }
 
     Column(Modifier.fillMaxSize().imePadding()) {
