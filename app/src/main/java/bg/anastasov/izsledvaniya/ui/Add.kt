@@ -217,12 +217,16 @@ fun BrowserScreen(lab: String, user: String, pass: String, slipId: String?, star
     // Everything the site does is recorded, so it can be sent for checking.
     remember { bg.anastasov.izsledvaniya.data.Diag.start(lab, user, pass); 0 }
     var events by remember { mutableStateOf(0) }
+    var gotPdf by remember { mutableStateOf(false) }
+    var pressed by remember { mutableStateOf(false) }
     fun sendRecord() {
         val w = web ?: return
         w.evaluateJavascript(bg.anastasov.izsledvaniya.data.Diag.snapshot) { snap ->
             bg.anastasov.izsledvaniya.data.Diag.add("СНИМКА НА СТРАНИЦАТА", runCatching { JSONArray("[$snap]").getString(0) }.getOrDefault(snap))
             bg.anastasov.izsledvaniya.data.Diag.add("ГРЕШКИ", errors.joinToString(" | "))
-            bg.anastasov.izsledvaniya.data.Diag.share(ctx)
+            w.evaluateJavascript(bg.anastasov.izsledvaniya.data.Diag.scanCode, null)
+            // Give the code scan a moment to report.
+            w.postDelayed({ bg.anastasov.izsledvaniya.data.Diag.share(ctx) }, 2500)
         }
     }
     fun diagnose() {
@@ -269,6 +273,14 @@ fun BrowserScreen(lab: String, user: String, pass: String, slipId: String?, star
                     if (bytes != null && Labs.isPdf(bytes)) readPdf(bytes)
                     else if (bytes != null && bytes.isNotEmpty()) Ui.openText(String(bytes), "Сайт", slipId, lab)
                     else takeText()
+                }
+            }
+            @android.webkit.JavascriptInterface
+            fun pdf(b64: String) {
+                val bytes = runCatching { android.util.Base64.decode(b64, android.util.Base64.DEFAULT) }.getOrNull() ?: return
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    // The first result PDF of this visit is read on its own; more need the button.
+                    if (!gotPdf && Labs.isPdf(bytes)) { gotPdf = true; Ui.busy = null; readPdf(bytes) }
                 }
             }
             @android.webkit.JavascriptInterface
@@ -341,6 +353,18 @@ fun BrowserScreen(lab: String, user: String, pass: String, slipId: String?, star
                         override fun onPageFinished(view: WebView, url: String) {
                             bg.anastasov.izsledvaniya.data.Diag.add("ЗАРЕДЕНА", url)
                             view.evaluateJavascript(bg.anastasov.izsledvaniya.data.Diag.hook, null)
+                            // After the login the list appears without a new page: keep looking for "Виж резултат" for a while.
+                            fun tryPress(n: Int) {
+                                if (n <= 0 || pressed || gotPdf) return
+                                view.evaluateJavascript(bg.anastasov.izsledvaniya.data.Diag.pressView) { r ->
+                                    if ((r.trim('"').toIntOrNull() ?: 0) > 0) {
+                                        pressed = true; Ui.busy = "Взимам резултата…"
+                                        bg.anastasov.izsledvaniya.data.Diag.add("АВТОМАТИЧНО", "натиснах „Виж резултат“")
+                                        view.postDelayed({ if (!gotPdf) Ui.busy = null }, 15000)
+                                    } else view.postDelayed({ tryPress(n - 1) }, 1500)
+                                }
+                            }
+                            tryPress(20)
                             loading = false
                             title = view.title ?: url
                             view.evaluateJavascript(Labs.fillScript(user, pass, submit = true), null)

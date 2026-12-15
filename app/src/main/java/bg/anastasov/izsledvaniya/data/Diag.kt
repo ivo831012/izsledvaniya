@@ -44,6 +44,11 @@ object Diag {
 (function(){
   if (window.__izsHook) return; window.__izsHook = 1;
   function rep(o){ try { IzsBridge.log(JSON.stringify(o)); } catch(e){} }
+  // Any PDF the site receives goes straight to the app: as bytes, or as base64 inside JSON.
+  function b64(buf){ var s = '', a = new Uint8Array(buf), i; for (i = 0; i < a.length; i += 32768) s += String.fromCharCode.apply(null, a.subarray(i, i + 32768)); return btoa(s); }
+  function isPdf(buf){ var a = new Uint8Array(buf, 0, Math.min(5, buf.byteLength)); return a[0] === 37 && a[1] === 80 && a[2] === 68 && a[3] === 70; }
+  function pdfBytes(buf, u){ try { if (buf && buf.byteLength > 100 && isPdf(buf)) { rep({k:'PDF', u:u, size:buf.byteLength}); IzsBridge.pdf(b64(buf)); } } catch(e){ rep({k:'pdf-err', err:String(e)}); } }
+  function pdfText(t, u){ try { var m = /JVBERi0[A-Za-z0-9+\/=]{200,}/.exec(t || ''); if (m) { rep({k:'PDF-base64', u:u, n:m[0].length}); IzsBridge.pdf(m[0]); } } catch(e){} }
   var F = window.fetch;
   if (F) window.fetch = function(i, init){
     var u = (typeof i === 'string') ? i : (i && i.url) || '';
@@ -54,8 +59,8 @@ object Diag {
       try {
         var ct = r.headers.get('content-type') || '';
         var c = r.clone();
-        if (/json|text|xml|html/.test(ct)) c.text().then(function(t){ rep({k:'fetch', m:m, u:u, h:hh.join('; '), req:b, s:r.status, ct:ct, n:t.length, body:t.slice(0, 2500)}); });
-        else c.arrayBuffer().then(function(a){ rep({k:'fetch', m:m, u:u, req:b, s:r.status, ct:ct, n:a.byteLength}); });
+        if (/json|text|xml|html/.test(ct)) c.text().then(function(t){ rep({k:'fetch', m:m, u:u, h:hh.join('; '), req:b, s:r.status, ct:ct, n:t.length, body:t.slice(0, 2500)}); pdfText(t, u); });
+        else c.arrayBuffer().then(function(a){ rep({k:'fetch', m:m, u:u, req:b, s:r.status, ct:ct, n:a.byteLength}); pdfBytes(a, u); });
       } catch(e){ rep({k:'fetch', m:m, u:u, s:r.status, err:String(e)}); }
       return r;
     }, function(e){ rep({k:'fetch-fail', m:m, u:u, err:String(e)}); throw e; });
@@ -72,12 +77,19 @@ object Diag {
       try { t = (x.responseType === '' || x.responseType === 'text') ? x.responseText : (x.responseType === 'json' ? JSON.stringify(x.response) : '[' + x.responseType + ']'); } catch(e){}
       var sz = 0; try { sz = x.response && (x.response.size || x.response.byteLength) || 0; } catch(e){}
       rep({k:'xhr', m:info.m, u:info.u, h:(info.h||[]).join('; '), rt:x.responseType, req:b, s:x.status, ct:ct, size:sz, n:(t||'').length, body:(t||'').slice(0, 2500)});
+      try {
+        if (x.responseType === 'arraybuffer') pdfBytes(x.response, info.u);
+        else if (x.responseType === 'blob' && x.response) x.response.arrayBuffer().then(function(a){ pdfBytes(a, info.u); });
+        else pdfText(t, info.u);
+      } catch(e){}
     });
     return S.apply(this, arguments);
   };
   window.addEventListener('error', function(e){ rep({k:'js-error', msg:String(e.message), src:String(e.filename||'') + ':' + e.lineno}); });
   window.addEventListener('unhandledrejection', function(e){ rep({k:'promise', msg:String(e.reason)}); });
-  var C = URL.createObjectURL; URL.createObjectURL = function(o){ var u = C.apply(this, arguments); rep({k:'blob-url', u:u, type:o && o.type, size:o && o.size}); return u; };
+  var C = URL.createObjectURL; URL.createObjectURL = function(o){ var u = C.apply(this, arguments); rep({k:'blob-url', u:u, type:o && o.type, size:o && o.size});
+    try { if (o && o.arrayBuffer && o.size > 100) o.arrayBuffer().then(function(a){ pdfBytes(a, 'blob'); }); } catch(e){}
+    return u; };
   document.addEventListener('click', function(e){ var t = e.target.closest && e.target.closest('a,button'); if (t) rep({k:'click', tag:t.tagName, text:(t.innerText||'').trim().slice(0, 40), href:t.getAttribute('href') || '', dl:t.getAttribute('download') || ''}); }, true);
   var W = window.open; window.open = function(u){ rep({k:'window.open', u:String(u)}); return W ? W.apply(this, arguments) : null; };
 })();
@@ -92,7 +104,7 @@ object Diag {
   o.buttons = [].slice.call(document.querySelectorAll('button,[role=button]')).map(function(b){ return (b.innerText || b.title || '').trim().slice(0, 40); }).filter(Boolean).slice(0, 60);
   o.storage = Object.keys(localStorage || {}).concat(Object.keys(sessionStorage || {}));
   o.text = (document.body && document.body.innerText || '').slice(0, 4000);
-  o.html = document.documentElement.outerHTML.slice(0, 60000);
+  o.html = document.documentElement.outerHTML.slice(0, 20000);
   return JSON.stringify(o);
 })()
 """.trimIndent()
@@ -107,4 +119,27 @@ object Diag {
         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         ctx.startActivity(Intent.createChooser(send, "Изпрати записа").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
+
+    /** Looks through the site's own code for its API paths, so a new lab can be taught quickly. */
+    val scanCode = """
+(function(){
+  [].slice.call(document.querySelectorAll('script[src]')).forEach(function(sc){
+    fetch(sc.src).then(function(r){ return r.text(); }).then(function(t){
+      var re = /[A-Za-z]{3,40}Service\/[A-Za-z]{3,60}|\/api\/[A-Za-z0-9_\/-]{3,60}/g, m, seen = {}, out = [];
+      while ((m = re.exec(t)) && out.length < 80) { if (seen[m[0]]) continue; seen[m[0]] = 1; out.push(t.slice(Math.max(0, m.index - 160), m.index + 220)); }
+      IzsBridge.log(JSON.stringify({k:'КОД', src:sc.src, found:out}));
+    }).catch(function(e){ IzsBridge.log(JSON.stringify({k:'КОД-грешка', err:String(e)})); });
+  });
+})();
+""".trimIndent()
+
+    /** Presses the site's "view result" button (newest first) once the list is there. Returns how many were found. */
+    val pressView = """
+(function(){
+  var b = [].slice.call(document.querySelectorAll('button,a,[role=button]')).filter(function(x){ return /^\s*(виж резултат|виж резултата|преглед на резултат|покажи резултат)\s*$/i.test(x.innerText || ''); });
+  var v = b.filter(function(x){ return x.offsetParent !== null; });
+  if (v.length) v[0].click(); else if (b.length) b[0].click();
+  return b.length;
+})()
+""".trimIndent()
 }
