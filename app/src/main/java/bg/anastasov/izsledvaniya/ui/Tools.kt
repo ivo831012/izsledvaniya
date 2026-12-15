@@ -871,29 +871,28 @@ private fun HealthHelp() {
     val ctx = LocalContext.current
     var open by remember { mutableStateOf<String?>(null) }
     val apps = listOf(
-        "Samsung Health" to listOf(
+        Triple("Samsung Health", listOf(
             "Отвори Samsung Health → менюто (☰ или Профил) → Настройки → Health Connect.",
             "Включи синхронизацията и разреши да споделя: крачки, сън, пулс, кръвно, тегло, кръвна захар, кислород, калории.",
             "В Samsung Health → Настройки → Синхронизиране с акаунта натисни „Синхронизирай сега“.",
             "Върни се тук и натисни „Вземи от Health Connect“."
-        ) to "com.sec.android.app.shealth",
-        "Mi Fitness" to listOf(
+        ), "com.sec.android.app.shealth"),
+        Triple("Mi Fitness", listOf(
             "Отвори Mi Fitness → Профил → Свързани приложения (Third-party data) → Health Connect.",
             "Включи и разреши данните (крачки, сън, пулс, тегло).",
             "Върни се тук и натисни „Вземи от Health Connect“."
-        ) to "com.xiaomi.wearable",
-        "Zepp / Amazfit" to listOf(
+        ), "com.xiaomi.wearable"),
+        Triple("Zepp / Amazfit", listOf(
             "Отвори Zepp → Профил → Добави акаунти → Health Connect.",
             "Разреши данните и се върни тук."
-        ) to "com.huami.watch.hmwatchmanager"
+        ), "com.huami.watch.hmwatchmanager")
     )
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         T("Как да свържа приложението си", 14.sp, 900, C.ink)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            apps.forEach { (n, _) -> Pill(n, open == n, { open = if (open == n) null else n }) }
+            apps.forEach { (n, _, _) -> Pill(n, open == n, { open = if (open == n) null else n }) }
         }
-        apps.firstOrNull { it.first == open }?.let { (n, rest) ->
-            val (steps, pkg) = rest
+        apps.firstOrNull { it.first == open }?.let { (n, steps, pkg) ->
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 steps.forEachIndexed { i, s -> T("${i + 1}. $s", 14.sp, 500, C.ink, line = 20.sp) }
                 Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
