@@ -224,22 +224,8 @@ fun ToolsGrid(pid: String, modifier: Modifier = Modifier) {
     val w = Store.vitalsOf(pid, "weight").lastOrNull()
     val meds = Store.medsOf(pid).count { it.end == null }
     val today = LocalDate.now()
-    val nextVisit = Store.visitsOf(pid).filter { v -> v.next != null && v.next >= today.toString() && v.next <= today.plusDays(30).toString() }.minByOrNull { it.next!! }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        nextVisit?.let { v ->
-            val shape = RoundedCornerShape(20.dp)
-            Row(
-                Modifier.fillMaxWidth().appear(0).clip(shape).background(C.ink).tap(scaleTo = 0.98f) { Ui.go(Screen.Visit(v.id)) }.padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Ico.STETH, C.sky, 24.dp)
-                Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                    T((if (v.booked) "Час на " else "Запиши час до ") + dateBg(v.next!!), 16.sp, 900, C.paper)
-                    T(listOf(v.specialty, v.doctor).filter { it.isNotBlank() }.joinToString(" · ").ifEmpty { v.kind }, 13.sp, 500, C.inkSoft, maxLines = 1)
-                }
-            }
-        }
-        T("Инструменти", 22.sp, 900, C.ink, Modifier.padding(bottom = 0.dp))
+        NextVisit(pid)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             ToolTile(Ico.HEART, "Кръвно и тегло",
                 listOfNotNull(bp?.let { "${fmt(it.a)}/${fmt(it.b ?: 0.0)}" }, w?.let { "${fmt(it.a)} кг" }).joinToString(" · ").ifEmpty { "Запиши или вземи от телефона" },
@@ -491,36 +477,34 @@ fun PanelScreen(id: String) {
 
 // ───────────── Medicines ─────────────
 
-/** A medicine offered by „Аптечка“. */
-private class AptMed(val name: String, val dose: String, val member: String, val since: String)
+/** Лекарство от аптечката, предложено за списъка с приеманите. */
+private class AptMed(val name: String, val dose: String, val member: String, val since: String, val taking: Boolean)
 
 @Composable
 fun MedsScreen() {
     val ctx = LocalContext.current
     val pid = Store.current.value
     val meds = Store.medsOf(pid)
-    val aptechka = remember { ctx.packageManager.getLaunchIntentForPackage("bg.anastasov.aptechka") != null }
+    // Лекарствата от аптечката (в същото приложение): с напомняне за прием са отбелязани предварително.
+    val cabinet = remember(pid) {
+        val db = bg.anastasov.izsledvaniya.apt.AptStore.load(ctx)
+        db.meds.filter { m -> m.owner.isEmpty() || m.owner == pid }.map { m ->
+            val p = m.plan
+            val dose = listOfNotNull(
+                p?.let { "${it.amount} ${m.form.unit}" },
+                p?.times?.sorted()?.takeIf { it.isNotEmpty() }?.joinToString(", ") { bg.anastasov.izsledvaniya.apt.Slots.hm(it) }
+            ).joinToString(" · ")
+            val since = java.time.Instant.ofEpochMilli(m.added).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
+            AptMed(m.name, dose, if (m.owner == pid) Store.profile(pid).name else "", since, p != null || m.cat == "Витамини")
+        }.distinctBy { it.name.lowercase() }
+    }
     val offered = remember { androidx.compose.runtime.mutableStateListOf<AptMed>() }
     val chosen = remember { androidx.compose.runtime.mutableStateListOf<String>() }
-    val fromApt = rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
-        r.data?.getStringExtra("error")?.let { Ui.toast = "„Аптечка“ върна грешка: $it"; return@rememberLauncherForActivityResult }
-        val json = r.data?.getStringExtra("meds")
-        if (json == null) { Ui.toast = "„Аптечка“ не отговори — обнови я до последната версия"; return@rememberLauncherForActivityResult }
-        val a = runCatching { org.json.JSONArray(json) }.getOrElse { Ui.toast = "Не разбрах отговора на „Аптечка“"; return@rememberLauncherForActivityResult }
+    fun openCabinet() {
         offered.clear(); chosen.clear()
-        for (i in 0 until a.length()) a.getJSONObject(i).let { o ->
-            val times = o.optJSONArray("times")?.let { t -> (0 until t.length()).map { t.getString(it) } }.orEmpty()
-            val dose = listOfNotNull(
-                o.optInt("amount", 0).takeIf { it > 0 }?.let { "$it ${o.optString("unit")}" },
-                times.takeIf { it.isNotEmpty() }?.joinToString(", ")
-            ).joinToString(" · ")
-            val m = AptMed(o.getString("name"), dose, o.optString("member"), o.optString("since"))
-            if (meds.none { it.name.equals(m.name, true) && it.end == null }) offered += m
-        }
-        // Preselect the ones for this person (or for nobody in particular).
-        val me = Store.profile(pid).name
-        offered.filter { it.member.isEmpty() || it.member.equals(me, true) || Store.profiles.size == 1 }.forEach { chosen += it.name }
-        if (offered.isEmpty()) Ui.toast = "Няма нови лекарства в „Аптечка“"
+        offered += cabinet.filter { m -> meds.none { it.name.equals(m.name, true) && it.end == null } }
+        offered.filter { it.taking }.forEach { chosen += it.name }
+        if (offered.isEmpty()) Ui.toast = "Всичко от аптечката вече е тук"
     }
     var adding by remember { mutableStateOf(meds.isEmpty()) }
     var name by remember { mutableStateOf("") }
@@ -547,24 +531,22 @@ fun MedsScreen() {
                     Box(Modifier.size(36.dp).clip(CircleShape).tap { Store.deleteMed(m.id) }, contentAlignment = Alignment.Center) { Icon(Ico.TRASH, C.muted, 18.dp) }
                 }
             }
-            if (aptechka) {
+            if (cabinet.isNotEmpty()) {
                 if (offered.isEmpty()) Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.blueSoft).tap(scaleTo = 0.98f) {
-                        runCatching { fromApt.launch(Intent("bg.anastasov.aptechka.EXPORT_MEDS").setPackage("bg.anastasov.aptechka")) }
-                            .onFailure { Ui.toast = "Обнови „Аптечка“ до последната версия" }
-                    }.padding(14.dp),
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.blueSoft).tap(scaleTo = 0.98f) { openCabinet() }.padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(Ico.PILL, C.blueText, 22.dp)
                     Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                        T("Внеси от „Аптечка“", 15.sp, 700, C.ink)
-                        T("Лекарствата с разписание и витамините оттам", 12.sp, 500, C.muted)
+                        T("Избери от аптечката", 15.sp, 700, C.ink)
+                        T("Отбележи какво взимаш в момента", 12.sp, 500, C.muted)
                     }
                     T("›", 20.sp, 900, C.blueText)
                 } else {
                     val shape = RoundedCornerShape(22.dp)
                     Column(Modifier.fillMaxWidth().soft(shape).clip(shape).background(C.card).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        T("От „Аптечка“", 17.sp, 900, C.ink)
+                        T("От аптечката", 17.sp, 900, C.ink)
+                        T("Отбележи какво взимаш сега. Тези с напомняне за прием и витамините са избрани.", 12.sp, 500, C.muted, line = 16.sp)
                         offered.forEach { m ->
                             val on = m.name in chosen
                             Row(
@@ -590,7 +572,7 @@ fun MedsScreen() {
                             })
                             Pill("Отказ", false, { offered.clear(); chosen.clear() })
                         }
-                        T("Началната дата е кога е добавено в „Аптечка“ — поправи я, ако го взимаш от по-рано.", 12.sp, 500, C.muted, line = 16.sp)
+                        T("Началната дата е кога е добавено в аптечката — поправи я, ако го взимаш от по-рано.", 12.sp, 500, C.muted, line = 16.sp)
                     }
                 }
             }
@@ -988,5 +970,46 @@ private fun HealthHelp() {
                 }
             }
         }
+    }
+}
+
+
+/** The next doctor's appointment within 30 days (shown on Начало and Инструменти). */
+@Composable
+fun NextVisit(pid: String, modifier: Modifier = Modifier) {
+    val today = LocalDate.now()
+    val v = Store.visitsOf(pid).filter { v -> v.next != null && v.next >= today.toString() && v.next <= today.plusDays(30).toString() }.minByOrNull { it.next!! } ?: return
+    Column(modifier) {
+        run {
+            val shape = RoundedCornerShape(20.dp)
+            Row(
+                Modifier.fillMaxWidth().appear(0).clip(shape).background(C.ink).tap(scaleTo = 0.98f) { Ui.go(Screen.Visit(v.id)) }.padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Ico.STETH, C.sky, 24.dp)
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    T((if (v.booked) "Час на " else "Запиши час до ") + dateBg(v.next!!), 16.sp, 900, C.paper)
+                    T(listOf(v.specialty, v.doctor).filter { it.isNotBlank() }.joinToString(" · ").ifEmpty { v.kind }, 13.sp, 500, C.inkSoft, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+/** Разделът „Инструменти“ в долното меню. */
+@Composable
+fun ToolsScreen() {
+    val pid = Store.current.value
+    Column(Modifier.fillMaxSize().background(C.paper)) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            Column(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 18.dp)) {
+                T(Store.profile(pid).name, 13.sp, 700, C.muted)
+                T("Инструменти", 28.sp, 900, C.ink)
+                T("Кръвно, лекарства, прегледи, дарения и сметки", 14.sp, 500, C.muted, Modifier.padding(top = 2.dp))
+            }
+            ToolsGrid(pid, Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp))
+            Spacer(Modifier.height(24.dp))
+        }
+        BottomBar(active = "tools")
     }
 }

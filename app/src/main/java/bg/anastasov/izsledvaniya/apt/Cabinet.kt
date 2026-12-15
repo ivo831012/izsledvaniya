@@ -1,0 +1,139 @@
+package bg.anastasov.izsledvaniya.apt
+
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+fun stateColors(e: Exp): Pair<Color, Color> = when (e) {
+    Exp.EXPIRED -> C.danger to C.dangerSoft
+    Exp.SOON -> C.warn to C.warnSoft
+    Exp.OK -> C.onPrimarySoft to C.primarySoft
+    Exp.UNKNOWN -> C.mute to C.soft
+}
+
+@Composable
+fun CabinetScreen() {
+    val a = LocalApp.current
+    val db = a.db
+    var filter by remember { mutableStateOf("Всички") }
+    val owners = db.members.map { it.name }
+    val cats = Categories.filter { c -> db.meds.any { it.cat == c } }
+    val shown = db.meds.filter { m ->
+        when (filter) {
+            "Всички" -> true
+            in owners -> Logic.ownerName(db, m.owner) == filter
+            else -> m.cat == filter
+        }
+    }
+    val groups = Exp.entries.map { e -> e to shown.filter { it.state(a.today) == e }.sortedBy { it.expEnd() } }.filter { it.second.isNotEmpty() }
+    val expired = db.meds.count { it.state(a.today) == Exp.EXPIRED }
+    val soon = db.meds.count { it.state(a.today) == Exp.SOON }
+
+    if (db.meds.isEmpty()) { EmptyCabinet(); return }
+
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 170.dp)) {
+        item {
+            Header {
+                AptTabs()
+                T("Домашна аптечка", 13.sp, C.mute, 600)
+                T(medsWord(db.meds.size), 22.sp, C.onHeader, 800)
+                Spacer(Modifier.height(14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Stat("$expired", "изтекли", if (expired > 0) C.danger else C.mute, Modifier.weight(1f))
+                    Stat("$soon", "до 2 месеца", if (soon > 0) C.warn else C.mute, Modifier.weight(1f))
+                    Stat("${db.meds.size - expired - soon}", "наред", C.success, Modifier.weight(1f))
+                }
+            }
+        }
+        item {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                (listOf("Всички") + owners + cats).forEach { f -> Chip(f, filter == f) { filter = f } }
+            }
+        }
+        if (groups.isEmpty()) item {
+            T("Нищо в тази група.", 15.sp, C.mute, 600, Modifier.fillMaxWidth().padding(32.dp), TextAlign.Center)
+        }
+        groups.forEach { (e, list) ->
+            item(key = "h-$e") {
+                Label(e.title, stateColors(e).first, Modifier.padding(start = 20.dp, top = 8.dp, bottom = 8.dp))
+            }
+            items(list, key = { it.id }) { m ->
+                MedRow(m, Modifier.padding(horizontal = 16.dp, vertical = 4.dp).animateItem()) { a.open(Screen.Detail(m.id)) }
+            }
+        }
+    }
+}
+
+fun medsWord(n: Int) = if (n == 1) "1 лекарство" else "$n лекарства"
+
+@Composable
+private fun Stat(n: String, label: String, color: Color, modifier: Modifier) {
+    Column(modifier.clip(RoundedCornerShape(14.dp)).background(C.surface).padding(horizontal = 12.dp, vertical = 10.dp)) {
+        T(n, 22.sp, color, 800, lineHeight = 26.sp)
+        T(label, 12.sp, C.mute, 600, maxLines = 1)
+    }
+}
+
+@Composable
+fun MedRow(m: Med, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val a = LocalApp.current
+    val e = m.state(a.today)
+    val (fg, bg) = stateColors(e)
+    val sub = buildList {
+        add(if (e == Exp.EXPIRED) "изтече ${m.expText}" else if (m.hasExp) "до ${m.expText}" else "без срок")
+        Logic.qtyText(m).takeIf { it.isNotEmpty() }?.let { add(it) }
+        if (m.owner.isNotEmpty()) add(Logic.ownerName(a.db, m.owner))
+    }.joinToString(" · ")
+    Card(modifier.fillMaxWidth(), radius = 18.dp, pad = PaddingValues(horizontal = 14.dp, vertical = 12.dp), onClick = onClick) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Tile(fg, bg, tag = m.form.tag)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                T(m.name, 15.sp, C.ink, 700, maxLines = 1)
+                T(sub, 12.sp, if (e == Exp.EXPIRED) C.danger else C.mute, 600, maxLines = 1)
+            }
+            val left = Logic.leftText(m, a.today)
+            if (left.isNotEmpty() && e != Exp.OK) { Spacer(Modifier.width(8.dp)); T(left, 12.sp, fg, 700) }
+            if (m.plan != null) { Spacer(Modifier.width(8.dp)); Ico(Ic.BELL, C.primaryText, 18.dp) }
+        }
+    }
+}
+
+@Composable
+private fun EmptyCabinet() {
+    val a = LocalApp.current
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 130.dp)) {
+        Header { AptTabs() }
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 28.dp).padding(top = 28.dp).animateContentSize(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            EmptyBox(120.dp)
+            Spacer(Modifier.height(22.dp))
+            T("Аптечката е празна", 22.sp, C.ink, 800, align = TextAlign.Center)
+            Spacer(Modifier.height(8.dp))
+            T("Снимай кутията или сканирай баркода. Ще пазя срока и ще кажа месец преди да изтече.", 15.sp, C.mute, 500, align = TextAlign.Center)
+            Spacer(Modifier.height(24.dp))
+            Jelly("Добави първото лекарство", Modifier.fillMaxWidth(), Ic.PLUS) { a.addSheet = true }
+            Spacer(Modifier.height(16.dp))
+            MoveCard()
+        }
+    }
+}

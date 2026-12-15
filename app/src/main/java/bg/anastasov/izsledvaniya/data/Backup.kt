@@ -27,6 +27,13 @@ object Backup {
                 f.inputStream().use { it.copyTo(z) }
                 z.closeEntry()
             }
+            // Аптечката: лекарствата и снимките на кутиите.
+            File(ctx.filesDir, "aptechka.json").takeIf { it.exists() }?.let { f ->
+                z.putNextEntry(ZipEntry("aptechka.json")); f.inputStream().use { it.copyTo(z) }; z.closeEntry()
+            }
+            File(ctx.filesDir, "apt_photos").listFiles()?.filter { it.isFile }?.forEach { f ->
+                z.putNextEntry(ZipEntry("apt_photos/" + f.name)); f.inputStream().use { it.copyTo(z) }; z.closeEntry()
+            }
         }
     }
 
@@ -46,7 +53,7 @@ object Backup {
                     val name = e.name.replace('\\', '/')
                     if (name.contains("..")) continue
                     if (name == "data.json") json = z.readBytes().toString(Charsets.UTF_8)
-                    else if (name.startsWith("visits/") && !e.isDirectory) {
+                    else if ((name == "aptechka.json" || name.startsWith("visits/") || name.startsWith("apt_photos/")) && !e.isDirectory) {
                         val f = File(tmp, name); f.parentFile?.mkdirs()
                         f.outputStream().use { z.copyTo(it) }
                     }
@@ -58,6 +65,16 @@ object Backup {
         // Files go back in place, and every visit points at its own copy on this phone.
         val root = File(ctx.filesDir, "visits")
         File(tmp, "visits").takeIf { it.exists() }?.let { src -> root.deleteRecursively(); src.copyRecursively(root, overwrite = true) }
+        // Аптечката: снимките отиват на място и лекарствата сочат към тях.
+        val photos = File(ctx.filesDir, "apt_photos")
+        File(tmp, "apt_photos").takeIf { it.exists() }?.let { src -> photos.deleteRecursively(); src.copyRecursively(photos, overwrite = true) }
+        File(tmp, "aptechka.json").takeIf { it.exists() }?.let { f ->
+            runCatching {
+                val db = bg.anastasov.izsledvaniya.apt.dbOf(f.readText())
+                val fixed = db.copy(meds = db.meds.map { m -> if (m.photo.isEmpty()) m else m.copy(photo = File(photos, m.photo.substringAfterLast('/')).absolutePath) })
+                bg.anastasov.izsledvaniya.apt.AptStore.save(ctx, fixed)
+            }
+        }
         tmp.deleteRecursively()
         Store.visits.replaceAll { v -> v.copy(files = v.files.map { a -> a.copy(path = File(root, "${v.id}/${a.name}").absolutePath) }) }
         Store.save()

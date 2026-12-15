@@ -71,6 +71,8 @@ sealed class Screen {
     data class LabHistory(val slipId: String) : Screen()
     data class Visit(val id: String?) : Screen()
     object Meds : Screen()
+    object Apteka : Screen()
+    object Tools : Screen()
     object Calc : Screen()
     object Panels : Screen()
     data class Panel(val id: String) : Screen()
@@ -212,7 +214,7 @@ object Ui {
 }
 
 private fun Screen.depth(): Int = when (this) {
-    Screen.Home, Screen.Results, Screen.Family -> 0
+    Screen.Home, Screen.Results, Screen.Family, Screen.Apteka, Screen.Tools -> 0
     Screen.Settings, is Screen.System, is Screen.Test, is Screen.Slip -> 1
     is Screen.Browser -> 2
     is Screen.Review -> 3
@@ -235,7 +237,7 @@ fun App() {
     }
 
     // From Резултати or Семейство, back goes to the home screen instead of closing the app.
-    val onTab = Ui.stack.size == 1 && (Ui.top == Screen.Results || Ui.top == Screen.Family)
+    val onTab = Ui.stack.size == 1 && (Ui.top == Screen.Results || Ui.top == Screen.Family || Ui.top == Screen.Tools || Ui.top == Screen.Apteka)
     BackHandler(enabled = Ui.pick != null || Ui.sheet || Ui.stack.size > 1 || onTab) {
         when {
             Ui.pick != null -> Ui.pick = null
@@ -285,6 +287,8 @@ fun App() {
                 is Screen.LabHistory -> LabHistoryScreen(s.slipId)
                 is Screen.Visit -> VisitScreen(s.id)
                 Screen.Meds -> MedsScreen()
+                Screen.Apteka -> bg.anastasov.izsledvaniya.apt.AptechkaScreen { BottomBar(active = "apteka") }
+                Screen.Tools -> ToolsScreen()
                 Screen.Calc -> CalcScreen()
                 Screen.Panels -> PanelsScreen()
                 is Screen.Panel -> PanelScreen(s.id)

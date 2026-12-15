@@ -44,6 +44,8 @@ class MainActivity : ComponentActivity() {
 
     /** A PDF or photo shared from another app ("Сподели" → Изследвания). */
     private fun handle(i: Intent?) {
+        // От известие на аптечката: отвори раздела „Аптечка“.
+        i?.getStringExtra("apt")?.let { bg.anastasov.izsledvaniya.apt.Apt.want = it; bg.anastasov.izsledvaniya.ui.Ui.tab(bg.anastasov.izsledvaniya.ui.Screen.Apteka); i.removeExtra("apt"); return }
         if (i?.action == Intent.ACTION_VIEW) {
             val u = i.data ?: return
             Ui.pendingUri = u to (i.type ?: contentResolver.getType(u) ?: "application/pdf")

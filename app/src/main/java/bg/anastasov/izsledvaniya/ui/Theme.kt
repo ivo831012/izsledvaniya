@@ -128,6 +128,8 @@ object Ico {
     const val MIC = "M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1 -6 0V6a3 3 0 0 1 3 -3zM5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"
     const val SHIELD = "M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5"
     const val SMILE = "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0 -18zM8.5 14.5c1.8 2 5.2 2 7 0M9 9.5h.01M15 9.5h.01"
+    const val KIT = "M9 6V4.5A1.5 1.5 0 0 1 10.5 3h3A1.5 1.5 0 0 1 15 4.5V6M5 6h14a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2H5a2 2 0 0 1 -2 -2V8a2 2 0 0 1 2 -2zM12 10v6M9 13h6"
+    const val TOOLS = "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"
     const val PILL = "M10.5 4.5a5 5 0 0 1 7 7l-6 6a5 5 0 0 1 -7 -7zM7.5 10.5l6 6"
     const val CALC = "M6 3h12v18H6zM9 7h6M9 11h.01M12 11h.01M15 11h.01M9 14.5h.01M12 14.5h.01M15 14.5h.01M9 18h.01M12 18h.01M15 18h.01"
     const val LIST = "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"

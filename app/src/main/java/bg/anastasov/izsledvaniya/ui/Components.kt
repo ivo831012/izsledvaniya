@@ -167,37 +167,37 @@ fun RangeBar(r: Reading, dot: Color, modifier: Modifier = Modifier) {
     }
 }
 
-/** The bottom menu of the design: Резултати · Добави · Семейство. */
+/** The bottom menu: Резултати · Аптечка · ＋ · Инструменти · Семейство. */
 @Composable
 fun BottomBar(active: String) {
     Column(Modifier.fillMaxWidth().background(C.card)) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(C.line))
         Row(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 14.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 6.dp, end = 6.dp, top = 8.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            TabButton(Ico.CHART, "Резултати", active == "results") { if (active == "results") Ui.tab(Screen.Home) else Ui.tab(Screen.Results) }
-            Row(
-                Modifier.height(52.dp).clip(CircleShape).background(C.red).tap { Ui.sheet = true }.padding(horizontal = 22.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(Ico.PLUS, Color.White, 20.dp, 2.6f)
-                T("Добави", 16.sp, 900, Color.White)
-            }
-            TabButton(Ico.PEOPLE, "Семейство", active == "family") { Ui.tab(Screen.Family) }
+            TabButton(Ico.CHART, "Резултати", active == "results", Modifier.weight(1f)) { if (active == "results") Ui.tab(Screen.Home) else Ui.tab(Screen.Results) }
+            TabButton(Ico.KIT, "Аптечка", active == "apteka", Modifier.weight(1f)) { Ui.tab(Screen.Apteka) }
+            Box(
+                Modifier.padding(horizontal = 4.dp).size(54.dp).soft(CircleShape).clip(CircleShape).background(C.red).tap { Ui.sheet = true },
+                contentAlignment = Alignment.Center
+            ) { Icon(Ico.PLUS, Color.White, 24.dp, 2.8f) }
+            TabButton(Ico.TOOLS, "Инструменти", active == "tools", Modifier.weight(1f)) { Ui.tab(Screen.Tools) }
+            TabButton(Ico.PEOPLE, "Семейство", active == "family", Modifier.weight(1f)) { Ui.tab(Screen.Family) }
         }
     }
 }
 
 @Composable
-private fun TabButton(d: String, label: String, on: Boolean, onClick: () -> Unit) {
-    val col = if (on) C.blueText else C.muted
+private fun TabButton(d: String, label: String, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val col by androidx.compose.animation.animateColorAsState(if (on) C.blueText else C.muted, label = "tab")
+    val bg by androidx.compose.animation.animateColorAsState(if (on) C.blueSoft else Color.Transparent, label = "tabbg")
     Column(
-        Modifier.width(76.dp).height(48.dp).tap(onClick = onClick),
+        modifier.height(52.dp).tap(onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
     ) {
-        Icon(d, col, 22.dp)
-        T(label, 12.sp, 700, col, Modifier.padding(top = 2.dp))
+        Box(Modifier.size(48.dp, 28.dp).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) { Icon(d, col, 21.dp) }
+        T(label, 11.sp, 700, col, Modifier.padding(top = 2.dp), maxLines = 1)
     }
 }
 

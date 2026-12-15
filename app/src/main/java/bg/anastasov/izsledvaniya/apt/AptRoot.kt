@@ -1,0 +1,277 @@
+package bg.anastasov.izsledvaniya.apt
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.*
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.io.File
+
+/** Аптечката живее заедно с приложението; състоянието ѝ се пази, докато се сменят разделите. */
+object Apt {
+    private var s: AppState? = null
+    fun state(ctx: Context): AppState = s ?: AppState(ctx.applicationContext).also { s = it }
+
+    /** Раздел, поискан от известие („today“ / „cabinet“). */
+    var want by mutableStateOf<String?>(null)
+}
+
+/** Разделът „Аптечка“ в долното меню. */
+@Composable
+fun AptechkaScreen(bottomBar: @Composable () -> Unit) {
+    val ctx = LocalContext.current
+    val a = remember { Apt.state(ctx) }
+    Th.c = LightPal
+    LaunchedEffect(Unit) { a.reload(); Notify.channels(ctx); Notify.schedule(ctx) }
+    LaunchedEffect(Unit) { while (true) { delay(30_000); a.tick() } }
+    LaunchedEffect(Apt.want) {
+        when (Apt.want) {
+            "today" -> { a.tab = Tab.TODAY; a.stack = emptyList() }
+            "cabinet" -> { a.tab = Tab.CABINET; a.stack = emptyList() }
+            "move" -> { a.tab = if (a.db.meds.isEmpty()) Tab.CABINET else Tab.MORE; a.stack = emptyList() }
+        }
+        Apt.want = null
+    }
+    CompositionLocalProvider(LocalApp provides a) { Root(bottomBar) }
+}
+
+@Composable
+private fun Root(bottomBar: @Composable () -> Unit) {
+    val a = LocalApp.current
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val shotFile = remember { File(File(ctx.cacheDir, "photo").apply { mkdirs() }, "box.jpg") }
+    val shotUri = remember { FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", shotFile) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        if (!ok) return@rememberLauncherForActivityResult
+        val id = System.currentTimeMillis()
+        a.busy = "Чета кутията…"
+        scope.launch {
+            val f = Scan.photo(ctx, shotUri, id)
+            a.busy = ""
+            a.open(Screen.Edit(draft(a, id, f), true))
+        }
+    }
+    fun scanBarcode() {
+        scope.launch {
+            val raw = Scan.barcode(ctx) ?: return@launch
+            val f = Scan.gs1(raw)
+            a.open(Screen.Edit(draft(a, System.currentTimeMillis(), f), true))
+        }
+    }
+
+    Box(Modifier.fillMaxSize().background(C.bg)) {
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f)) {
+                AnimatedContent(
+                    targetState = a.tab,
+                    transitionSpec = {
+                        val dir = if (targetState.ordinal > initialState.ordinal) 1 else -1
+                        (fadeIn(tween(260)) + slideInHorizontally(tween(300)) { it / 12 * dir }) togetherWith
+                            (fadeOut(tween(160)) + slideOutHorizontally(tween(300)) { -it / 12 * dir })
+                    },
+                    label = "tabs"
+                ) { t ->
+                    when (t) {
+                        Tab.CABINET -> CabinetScreen()
+                        Tab.TODAY -> TodayScreen()
+                        Tab.FAMILY -> FamilyScreen()
+                        Tab.MORE -> MoreScreen()
+                    }
+                }
+                if (a.tab == Tab.CABINET && a.db.meds.isNotEmpty()) {
+                    Row(
+                        Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 18.dp)
+                            .press { a.addSheet = true }
+                            .shadow(14.dp, CircleShape, ambientColor = C.shadow, spotColor = C.shadow)
+                            .height(56.dp).clip(CircleShape).background(C.primary).padding(start = 18.dp, end = 22.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Ico(Ic.CAMERA, C.onPrimary, 22.dp, 2.2f)
+                        Spacer(Modifier.width(8.dp))
+                        T("Лекарство", 15.sp, C.onPrimary, 700)
+                    }
+                }
+            }
+            if (a.stack.isEmpty()) bottomBar()
+        }
+
+        // екрани над разделите
+        AnimatedContent(
+            targetState = a.top,
+            transitionSpec = { (fadeIn(tween(220)) + slideInHorizontally(tween(300)) { it / 6 }) togetherWith (fadeOut(tween(180))) },
+            label = "stack",
+            contentKey = { it?.javaClass?.name + (it?.hashCode() ?: 0) }
+        ) { s ->
+            when (s) {
+                is Screen.Detail -> DetailScreen(s.id)
+                is Screen.Edit -> EditScreen(s.med, s.isNew)
+                is Screen.Card -> MemberCardScreen(s.id)
+                is Screen.MemberEdit -> MemberEditScreen(s.member, s.isNew)
+                is Screen.PlanEdit -> PlanScreen(s.id)
+                null -> Box(Modifier.size(0.dp))
+            }
+        }
+
+        Sheet(a.addSheet, { a.addSheet = false }) {
+            T("Добави лекарство", 20.sp, C.ink, 800)
+            Spacer(Modifier.height(14.dp))
+            AddOption(Ic.CAMERA, "Снимай кутията", "Чета името и срока от снимката") {
+                a.addSheet = false
+                runCatching { camera.launch(shotUri) }.onFailure { a.say("Няма приложение за камера") }
+            }
+            Spacer(Modifier.height(10.dp))
+            AddOption(Ic.SCAN, "Сканирай баркода", "Квадратният код на лекарствата по рецепта дава точния срок") {
+                a.addSheet = false; scanBarcode()
+            }
+            Spacer(Modifier.height(10.dp))
+            AddOption(Ic.TYPE, "Напиши ръчно", "Име, срок и колко има") {
+                a.addSheet = false
+                a.open(Screen.Edit(Med(System.currentTimeMillis(), ""), true))
+            }
+        }
+
+        if (a.busy.isNotEmpty()) {
+            Box(Modifier.fillMaxSize().background(Color(0x88000000)), contentAlignment = Alignment.Center) {
+                Column(Modifier.clip(RoundedCornerShape(22.dp)).background(C.surface).padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Spinner()
+                    Spacer(Modifier.height(14.dp))
+                    T(a.busy, 16.sp, C.ink, 700)
+                }
+            }
+        }
+
+        Toast(Modifier.align(Alignment.BottomCenter))
+
+        BackHandler(a.addSheet) { a.addSheet = false }
+        BackHandler(!a.addSheet && a.stack.isNotEmpty()) { a.back() }
+        BackHandler(!a.addSheet && a.stack.isEmpty() && a.tab != Tab.CABINET) { a.tab = Tab.CABINET }
+    }
+}
+
+private fun draft(a: AppState, id: Long, f: Found): Med {
+    val known = if (f.gtin.isNotEmpty()) a.db.settings.known[f.gtin] else null
+    val prev = if (f.gtin.isNotEmpty()) a.db.meds.firstOrNull { it.gtin == f.gtin } else null
+    return Med(
+        id, known ?: f.name, prev?.form ?: Form.TAB, -1, f.expY, f.expM,
+        cat = prev?.cat ?: "", gtin = f.gtin, photo = f.photo, owner = prev?.owner ?: ""
+    )
+}
+
+/** Разделите на аптечката – в горната шапка. */
+@Composable
+fun AptTabs() {
+    val a = LocalApp.current
+    Segmented(Tab.entries.map { it.title }, a.tab.ordinal, Modifier.fillMaxWidth().padding(bottom = 16.dp)) { i -> a.tab = Tab.entries[i] }
+}
+
+/** Пренасяне от отделното приложение „Аптечка“ (еднократно). */
+@Composable
+fun MoveCard() {
+    val a = LocalApp.current
+    val ctx = LocalContext.current
+    val installed = remember { Migrate.installed(ctx) }
+    if (!installed) return
+    val scope = rememberCoroutineScope()
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val err = r.data?.getStringExtra("error")
+        val uri = r.data?.data
+        when {
+            r.resultCode != Activity.RESULT_OK || uri == null ->
+                a.say(err ?: "„Аптечка“ не отговори. Обнови я до последната версия.")
+            else -> {
+                a.busy = "Пренасям…"
+                scope.launch {
+                    val res = Migrate.run(ctx, uri)
+                    a.busy = ""
+                    a.reload(); Notify.schedule(ctx)
+                    a.say(res)
+                }
+            }
+        }
+    }
+    Card(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Tile(C.onPrimarySoft, C.primarySoft, icon = Ic.BOX)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                T("Пренеси от „Аптечка“", 15.sp, C.ink, 700)
+                T("Лекарства, срокове, снимки, напомняния и спешните карти. После старото приложение може да се изтрие.", 13.sp, C.mute, 500)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Btn("Пренеси", Modifier.fillMaxWidth(), Kind.PRIMARY, Ic.DOWNLOAD) {
+            val i = Intent(Migrate.ACTION).setPackage(Migrate.PKG)
+            runCatching { launcher.launch(i) }.onFailure { a.say("Обнови „Аптечка“ до последната версия и опитай пак") }
+        }
+    }
+}
+
+@Composable
+private fun AddOption(icon: String, title: String, sub: String, onClick: () -> Unit) {
+    Row(
+        Modifier.press(onClick = onClick).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.soft).padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Tile(C.onPrimarySoft, C.primarySoft, 48.dp, icon = icon)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            T(title, 16.sp, C.ink, 800)
+            T(sub, 13.sp, C.mute, 500)
+        }
+        Ico(Ic.CHEV, C.mute, 18.dp)
+    }
+}
+
+@Composable
+private fun Toast(modifier: Modifier) {
+    val a = LocalApp.current
+    var shown by remember { mutableStateOf("") }
+    LaunchedEffect(a.toast) {
+        if (a.toast.isNotEmpty()) { shown = a.toast; delay(2600); a.toast = "" }
+    }
+    AnimatedVisibility(a.toast.isNotEmpty(), modifier, enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
+        Box(Modifier.navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 100.dp)) {
+            Row(Modifier.clip(RoundedCornerShape(18.dp)).background(C.ink).padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Ico(Ic.CHECK, C.bg, 18.dp, 2.6f)
+                Spacer(Modifier.width(10.dp))
+                T(shown, 14.sp, C.bg, 700)
+            }
+        }
+    }
+}
+
+@Composable
+fun Spinner() {
+    val inf = rememberInfiniteTransition(label = "sp")
+    val r by inf.animateFloat(0f, 360f, infiniteRepeatable(tween(800, easing = LinearEasing)), label = "spr")
+    val col = C.primary; val track = C.soft
+    androidx.compose.foundation.Canvas(Modifier.size(40.dp)) {
+        val st = androidx.compose.ui.graphics.drawscope.Stroke(4.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        drawArc(track, 0f, 360f, false, style = st)
+        drawArc(col, r, 90f, false, style = st)
+    }
+}
