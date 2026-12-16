@@ -1,4 +1,12 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package bg.anastasov.izsledvaniya.apt
+
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+
+import androidx.compose.foundation.layout.FlowRow
+
+import androidx.compose.animation.animateContentSize
 
 import bg.anastasov.izsledvaniya.data.Interactions
 import bg.anastasov.izsledvaniya.data.Markers
@@ -69,7 +77,7 @@ fun DetailScreen(id: Long) {
                 Badge(if (e == Exp.OK) "Наред · още ${Logic.leftText(m, a.today)}" else if (e == Exp.SOON) "Изтича след ${Logic.leftText(m, a.today)}" else e.title, fg, bg)
                 Spacer(Modifier.height(10.dp))
                 T(m.name, 26.sp, C.ink, 800, lineHeight = 32.sp)
-                T(listOf(m.form.title, Logic.qtyText(m)).filter { it.isNotEmpty() }.joinToString(" · "), 15.sp, C.mute, 600)
+                T(listOf(m.kind.title, m.strength, m.form.title, Logic.qtyText(m)).filter { it.isNotEmpty() }.joinToString(" · "), 15.sp, C.mute, 600)
 
                 if (allergic.isNotEmpty()) {
                     Spacer(Modifier.height(14.dp))
@@ -85,6 +93,9 @@ fun DetailScreen(id: Long) {
                     val text = "С $other: ${h.text}"
                     if (h.level == Interactions.Level.HIGH) Warn(text) else Hint(text)
                 }
+
+                Spacer(Modifier.height(16.dp))
+                InfoCard(m)
 
                 Spacer(Modifier.height(18.dp))
                 if (m.qty >= 0) {
@@ -173,10 +184,81 @@ fun DetailScreen(id: Long) {
             Spacer(Modifier.height(20.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Btn("Остави", Modifier.weight(1f), Kind.SOFT) { confirm = false }
-                Btn("Махни", Modifier.weight(1f), Kind.PRIMARY) { confirm = false; a.back(); a.deleteMed(m.id); a.say("${m.name} е махнато") }
+                Btn("Махни", Modifier.weight(1f), Kind.PRIMARY) { confirm = false; a.back(); a.deleteMed(m.id) }
             }
         }
     }
+}
+
+/** Справка: действие, начин на прием, съвети, внимание, състав – от справочника и интернет. */
+@Composable
+private fun InfoCard(m: Med) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val key = MedInfo.key(m)
+    var info by remember(key) { mutableStateOf(MedInfo.cached(ctx, key) ?: MedInfo.local(ctx, m)) }
+    val product = remember(m.gtin) { if (m.gtin.isEmpty()) null else MedInfo.cached(ctx, "gtin:" + m.gtin) }
+    var loading by remember(key) { mutableStateOf(false) }
+    var open by remember { mutableStateOf(false) }
+    LaunchedEffect(key) {
+        if (MedInfo.cached(ctx, key) == null) {
+            loading = true
+            val full = MedInfo.full(ctx, m)
+            if (full.what.isNotEmpty() || full.wiki.isNotEmpty()) { MedInfo.keep(ctx, key, full); info = full }
+            loading = false
+        }
+    }
+    val i = info
+    val hasAny = i != null && (i.what.isNotEmpty() || i.wiki.isNotEmpty()) || product?.ingredients?.isNotEmpty() == true
+    Card(Modifier.fillMaxWidth().animateContentSize()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Tile(C.onPrimarySoft, C.primarySoft, icon = Ic.INFO)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                T("Справка", 15.sp, C.ink, 700)
+                T(when {
+                    loading && !hasAny -> "Търся в интернет…"
+                    !hasAny -> "Няма данни – провери името или натисни „Листовка“"
+                    else -> i?.title?.takeIf { it.isNotEmpty() && !it.equals(m.name, true) } ?: m.kind.title
+                }, 12.sp, C.mute, 600)
+            }
+        }
+        if (!hasAny) return@Card
+        // Най-важното винаги: как се приема.
+        if (i != null && (i.how.isNotEmpty() || i.whenTo.isNotEmpty() || i.food.isNotEmpty())) {
+            Spacer(Modifier.height(12.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (i.whenTo.isNotEmpty()) Badge("🕐 " + i.whenTo, C.onPrimarySoft, C.primarySoft)
+                if (i.food.isNotEmpty()) Badge("🍽 " + i.food, C.onPrimarySoft, C.primarySoft)
+            }
+            if (i.how.isNotEmpty()) { Spacer(Modifier.height(8.dp)); T(i.how, 14.sp, C.ink, 500, lineHeight = 20.sp) }
+        }
+        if (i != null && i.what.isNotEmpty()) Section("Действие", i.what)
+        if (open) {
+            if (i != null && i.wiki.isNotEmpty()) Section("От Уикипедия", i.wiki)
+            if (i != null && i.dose.isNotEmpty()) Section("Обичайна доза", i.dose + ". Следвай листовката и лекаря.")
+            if (i != null && i.tips.isNotEmpty()) Section("Съвети", i.tips.joinToString("\n") { "• $it" })
+            product?.ingredients?.takeIf { it.isNotEmpty() }?.let { Section("Състав", it) }
+            val src = (i?.sources ?: emptyList()) + (product?.sources ?: emptyList())
+            if (src.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                T("Източник: " + src.joinToString(", ") { it.first }, 11.sp, C.mute, 600)
+            }
+        }
+        if (i != null && i.warn.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            i.warn.forEach { w -> Hint(w); Spacer(Modifier.height(6.dp)) }
+        }
+        Spacer(Modifier.height(6.dp))
+        Btn(if (open) "По-малко" else "Още: съвети, доза, състав", Modifier.fillMaxWidth(), Kind.GHOST, height = 40.dp) { open = !open }
+    }
+}
+
+@Composable
+private fun Section(title: String, text: String) {
+    Spacer(Modifier.height(12.dp))
+    T(title, 12.sp, C.mute, 700)
+    Spacer(Modifier.height(2.dp))
+    T(text, 14.sp, C.ink, 500, lineHeight = 20.sp)
 }
 
 @Composable

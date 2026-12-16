@@ -141,6 +141,20 @@ fun ResultsScreen() {
                 T("Резултати", 40.sp, 900, C.ink, line = 44.sp, spacing = (-1).sp)
                 T(if (allTests.isEmpty()) "Още няма изследвания" else "${tests.size} изследвания · ${Store.profiles.firstOrNull { it.id == pid }?.name}", 15.sp, 500, C.muted, Modifier.padding(top = 2.dp, bottom = 16.dp))
             }
+            // Двойни изследвания: предложи да се слеят.
+            val dups = remember(pid, Store.tests.size) { Store.dupPairs(pid) }
+            dups.firstOrNull()?.let { (newer, older) ->
+                Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.blueSoft).padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    T(if (dups.size == 1) "Едно изследване е вкарано два пъти" else "${dups.size} изследвания са вкарани по два пъти", 15.sp, 700, C.ink)
+                    T("${dateBg(older.date)} · ${sourceOf(older.source).second.lowercase()} и ${sourceOf(newer.source).second.lowercase()}. Ще ги слея в едно, без да губя показатели.", 13.sp, 500, C.ink, line = 18.sp)
+                    Pill("Слей", true, {
+                        val n = Store.mergeInto(older, newer.readings)
+                        Store.deleteTest(newer.id)
+                        Ui.toast = if (n == 0) "Слях ги" else "Слях ги – добавих $n показателя"
+                    })
+                }
+            }
             // Филтър по клиника – падащо меню.
             if (labs.size > 1) Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.card).animateContentSize()) {
                 val arrow by androidx.compose.animation.core.animateFloatAsState(if (open) 180f else 0f, label = "arr")
@@ -177,7 +191,7 @@ fun ResultsScreen() {
                         Column(Modifier.weight(1f)) {
                             T(dateBg(t.date), 22.sp, 900, C.ink)
                             T("${t.lab} · ${t.readings.size} показателя", 13.sp, 500, C.muted)
-                            T("Добавено ${addedAt(t.added)}", 12.sp, 500, C.muted)
+                            SourceLine(t.source, t.added, Modifier.padding(top = 4.dp))
                         }
                         Box(Modifier.clip(CircleShape).background(if (bad > 0) C.redSoft else C.blueSoft).padding(horizontal = 12.dp, vertical = 6.dp)) {
                             T(if (bad > 0) "$bad за внимание" else "В норма", 13.sp, 700, if (bad > 0) C.redText else C.blueText)
@@ -189,6 +203,29 @@ fun ResultsScreen() {
             }
         }
         BottomBar(active = "results")
+    }
+}
+
+/** Откъде е изследването: иконка и надпис. */
+fun sourceOf(src: String): Pair<String, String> = when (src) {
+    "Сайт" -> Ico.GLOBE to "От сайта на лабораторията"
+    "PDF" -> Ico.FILE to "От PDF"
+    "Снимка" -> Ico.CAMERA to "От снимка"
+    "Снимки" -> Ico.CAMERA to "От снимки"
+    "Ръчно", "" -> Ico.EDIT to "Въведено ръчно"
+    else -> Ico.FILE to src
+}
+
+/** „🌐 От сайта на лабораторията · добавено 16.12.2026, 10:23“ като малко хапче. */
+@Composable
+fun SourceLine(src: String, added: Long, modifier: Modifier = Modifier) {
+    val (ic, label) = sourceOf(src)
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.clip(CircleShape).background(C.blueSoft).padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(ic, C.blueText, 13.dp)
+            T(label, 11.sp, 700, C.blueText, Modifier.padding(start = 5.dp), maxLines = 1)
+        }
+        T("  ${addedAt(added)}", 11.sp, 500, C.muted, maxLines = 1)
     }
 }
 
@@ -204,9 +241,10 @@ fun TestScreen(id: String) {
     var confirm by remember { mutableStateOf(false) }
     val groups = t.readings.groupBy { Markers.sysOf(it.markerId) }.toList().sortedBy { it.first.ordinal }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
-        ScreenTop(dateBg(t.date), "${t.lab} · ${t.readings.size} показателя · ${t.source}\nДобавено ${addedAt(t.added)}", action = {
+        ScreenTop(dateBg(t.date), "${t.lab} · ${t.readings.size} показателя", action = {
             RoundButton(Ico.TRASH, "Изтрий", { confirm = true }, fg = C.redText)
         })
+        SourceLine(t.source, t.added, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp))
         if (confirm) {
             Row(
                 Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.redSoft).padding(14.dp),
@@ -214,7 +252,10 @@ fun TestScreen(id: String) {
             ) {
                 T("Да изтрия ли изследването?", 15.sp, 700, C.redText, Modifier.weight(1f))
                 Pill("Не", false, { confirm = false })
-                Box(Modifier.height(40.dp).clip(CircleShape).background(C.red).tap { Store.deleteTest(t.id); Ui.back(); Ui.toast = "Изтрито" }.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.height(40.dp).clip(CircleShape).background(C.red).tap {
+                    val back = Store.removeTest(t.id); Ui.back()
+                    back?.let { Ui.deleted("Изследването от ${dateBg(t.date)} е изтрито", it) }
+                }.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
                     T("Изтрий", 14.sp, 700, androidx.compose.ui.graphics.Color.White)
                 }
             }

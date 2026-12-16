@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
@@ -36,22 +38,34 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import bg.anastasov.izsledvaniya.R
 
-/** Colours of design variant Г ("Бланка" + body-system cards). */
+/** Тема: "" = като телефона, "light", "dark". Пази се в настройките. */
+object Theme {
+    var mode by mutableStateOf("")
+    /** Дали телефонът е в тъмен режим (обновява се от MainActivity). */
+    var system by mutableStateOf(false)
+    val dark: Boolean get() = when (mode) { "dark" -> true; "light" -> false; else -> system }
+
+    fun load(ctx: android.content.Context) { mode = ctx.getSharedPreferences("ui", 0).getString("theme", "") ?: "" }
+    fun set(ctx: android.content.Context, m: String) { mode = m; ctx.getSharedPreferences("ui", 0).edit().putString("theme", m).apply() }
+}
+
+/** Colours of design variant Г ("Бланка" + body-system cards), светли и тъмни. */
 object C {
-    val sky = Color(0xFF2C99D6)
-    val ink = Color(0xFF0B2236)
-    val paper = Color(0xFFF8FAFC)
-    val card = Color(0xFFFFFFFF)
-    val muted = Color(0xFF52657A)
-    val line = Color(0xFFE3EDF5)
-    val zone = Color(0xFFBFE0F2)
-    val red = Color(0xFFEB2F33)
-    val redText = Color(0xFFC81E24)
-    val redSoft = Color(0xFFFDE5E6)
-    val redBar = Color(0xFFF7B9BB)
-    val blueText = Color(0xFF1A6FA0)
-    val blueSoft = Color(0xFFE3F1FA)
-    val inkSoft = Color(0xFFC9D6E2)
+    private fun c(light: Long, dark: Long) = if (Theme.dark) Color(dark) else Color(light)
+    val sky get() = c(0xFF2C99D6, 0xFF1E78AE)
+    val ink get() = c(0xFF0B2236, 0xFFEAF2F8)
+    val paper get() = c(0xFFF8FAFC, 0xFF0A1826)
+    val card get() = c(0xFFFFFFFF, 0xFF12263A)
+    val muted get() = c(0xFF52657A, 0xFF9FB3C6)
+    val line get() = c(0xFFE3EDF5, 0xFF1F3A52)
+    val zone get() = c(0xFFBFE0F2, 0xFF1C4461)
+    val red get() = c(0xFFEB2F33, 0xFFE0383C)
+    val redText get() = c(0xFFC81E24, 0xFFFF8A8D)
+    val redSoft get() = c(0xFFFDE5E6, 0xFF3A1E27)
+    val redBar get() = c(0xFFF7B9BB, 0xFF7A2E35)
+    val blueText get() = c(0xFF1A6FA0, 0xFF7CC4EE)
+    val blueSoft get() = c(0xFFE3F1FA, 0xFF16354F)
+    val inkSoft get() = c(0xFFC9D6E2, 0xFF3A5570)
 }
 
 @OptIn(ExperimentalTextApi::class)

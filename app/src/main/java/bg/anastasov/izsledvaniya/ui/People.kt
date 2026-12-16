@@ -58,7 +58,7 @@ fun FamilyScreen() {
                     val shape = RoundedCornerShape(22.dp)
                     Column(
                         Modifier.fillMaxWidth().appear(i).soft(shape).clip(shape).background(C.card)
-                            .border(2.dp, if (on) C.sky else Color.White, shape)
+                            .border(2.dp, if (on) C.sky else C.card, shape)
                             .tap(scaleTo = 0.98f) { Store.current.value = p.id; Store.save(); Ui.tab(Screen.Home) }.padding(16.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -125,7 +125,14 @@ fun SettingsScreen() {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
         ScreenTop("Настройки", "Версия ${BuildConfig.VERSION_NAME}", Ico.GEAR)
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            T("Обновяване", 18.sp, 900, C.ink, Modifier.padding(top = 4.dp))
+            T("Изглед", 18.sp, 900, C.ink, Modifier.padding(top = 4.dp))
+            val tctx = LocalContext.current
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("" to "Като телефона", "light" to "Светла", "dark" to "Тъмна").forEach { (k, t) ->
+                    Pill(t, Theme.mode == k, { Theme.set(tctx, k) })
+                }
+            }
+            T("Обновяване", 18.sp, 900, C.ink, Modifier.padding(top = 12.dp))
             if (Ui.update != null) UpdateCard()
             else BigButton(if (Ui.updChecking) "Проверявам…" else "Провери за нова версия", Ico.REFRESH, onClick = { Ui.checkUpdate(ctx, scope, silent = false) }, bg = C.ink, fg = C.paper)
 

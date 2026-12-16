@@ -154,6 +154,7 @@ fun MarkerScreen(id: String) {
                         }, contentAlignment = Alignment.Center) { Icon(Ico.SHARE, C.blueText, 16.dp) }
                     }
                     LineChart(numeric, person.targets[id], picked, { picked = it }, Modifier.padding(top = 12.dp).fillMaxWidth(), Store.medsOf(pid))
+                    LabLegend(numeric)
                     val sel = picked?.let { numeric.getOrNull(it) } ?: numeric.last()
                     PointDetail(sel.first, sel.second)
                 }
@@ -246,6 +247,27 @@ private fun PointDetail(r: Reading, t: LabTest) {
  * The marker over time, on a real time axis: the lab's norm as a soft band, the personal goal as a dashed line,
  * the direction as a straight trend line, a ring on tests that have a note, and medicines as bands underneath.
  */
+/** Цвят за всяка лаборатория – само ако в графиката има повече от една. */
+fun labColors(hist: List<Pair<Reading, LabTest>>): Map<String, Color> {
+    val labs = hist.map { it.second.lab.trim() }.distinct()
+    if (labs.size < 2) return emptyMap()
+    val pal = listOf(Color(0xFF2C99D6), Color(0xFFE08A1E), Color(0xFF7C5CD6), Color(0xFF1E9E6A), Color(0xFFD6457C), Color(0xFF52657A))
+    return labs.mapIndexed { i, l -> l to pal[i % pal.size] }.toMap()
+}
+
+@Composable
+fun LabLegend(hist: List<Pair<Reading, LabTest>>) {
+    val cols = labColors(hist)
+    if (cols.isEmpty()) return
+    Row(Modifier.fillMaxWidth().padding(top = 6.dp).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+        cols.forEach { (lab, c) ->
+            Box(Modifier.size(10.dp).clip(CircleShape).border(2.5.dp, c, CircleShape))
+            T(lab.ifEmpty { "Без лаборатория" }, 11.sp, 700, C.muted, Modifier.padding(start = 4.dp, end = 12.dp), maxLines = 1)
+        }
+    }
+    T("Кръгчето е в цвета на лабораторията – различните лаборатории мерят малко различно.", 11.sp, 500, C.muted, Modifier.padding(top = 2.dp), line = 15.sp)
+}
+
 @Composable
 fun LineChart(
     hist: List<Pair<Reading, LabTest>>, target: Pair<Double, Boolean>?, picked: Int?, onPick: (Int) -> Unit,
@@ -270,6 +292,7 @@ fun LineChart(
     val small = TextStyle(fontFamily = Golos, fontWeight = FontWeight(700), fontSize = 10.sp, color = C.muted)
     val valStyle = TextStyle(fontFamily = Golos, fontWeight = FontWeight(900), fontSize = 12.sp, color = C.ink)
     val medColors = listOf(Color(0xFF7C5CD6), Color(0xFF1E9E6A), Color(0xFFE08A1E), Color(0xFFD6457C))
+    val labCol = labColors(hist)
 
     Canvas(modifier.height((220 + lanes.size * 20).dp).pointerInput(hist.size) {
         detectTapGestures { o ->
@@ -322,7 +345,8 @@ fun LineChart(
                 val c = Offset(xOf(i), yOf(r.value))
                 val sel = picked == i || (picked == null && i == hist.lastIndex)
                 if (t.note.isNotBlank() || t.cond.isNotEmpty()) drawCircle(C.ink, 11.dp.toPx(), c, style = Stroke(1.5f.dp.toPx()))
-                drawCircle(Color.White, (if (sel) 8 else 6).dp.toPx(), c)
+                labCol[t.lab.trim()]?.let { lc -> drawCircle(lc, (if (sel) 11 else 9).dp.toPx(), c, style = Stroke(2.5f.dp.toPx())) }
+                drawCircle(C.card, (if (sel) 8 else 6).dp.toPx(), c)
                 drawCircle(if (r.bad()) C.red else C.blueText, (if (sel) 6 else 4).dp.toPx(), c)
                 if (sel || hist.size <= 6) {
                     val txt = fmt(r.value)

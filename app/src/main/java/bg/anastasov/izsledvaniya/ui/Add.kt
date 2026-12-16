@@ -1,5 +1,7 @@
 package bg.anastasov.izsledvaniya.ui
 
+import androidx.compose.ui.graphics.asImageBitmap
+
 import android.annotation.SuppressLint
 import android.net.Uri
 import android.webkit.WebView
@@ -553,7 +555,14 @@ fun ReviewScreen(d: Draft) {
                         Store.profiles.forEach { p -> Pill(p.name, p.id == pid, { pid = p.id }) }
                     }
                 }
-                rows.forEachIndexed { i, r -> ReviewRow(r, Modifier.appear(i)) { rows.remove(r) } }
+                val shot = remember(d) { if (editing == null) Ui.shot else null }
+                if (shot != null) T("Под всяка стойност е редът от снимката – сравни ги.", 12.sp, 500, C.muted)
+                rows.forEachIndexed { i, r ->
+                    Column(Modifier.appear(i)) {
+                        if (shot != null) PhotoStrip(shot, r.orig)
+                        ReviewRow(r, Modifier) { rows.remove(r) }
+                    }
+                }
                 // A marker the reading missed (or a value from somewhere else): pick it and type the value.
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).border(2.dp, C.line, RoundedCornerShape(18.dp)).tap(scaleTo = 0.98f) {
@@ -584,7 +593,22 @@ fun ReviewScreen(d: Draft) {
             }
         }
         val parsedDate = parseDate(date)
-        BigButton(if (editing != null) "Запази промените" else "Запази ${rows.size} показателя", Ico.CHECK, onClick = {
+        // Вече го има ли (напр. свалено от сайта, а сега и от снимка)?
+        val dup = if (editing != null || parsedDate == null) null else Store.findDup(pid, parsedDate, rows.mapNotNull { it.toReading() })
+        if (dup != null) Column(
+            Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.blueSoft).padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            T("Това изследване вече го има", 15.sp, 700, C.ink)
+            T("${dateBg(dup.date)} · ${dup.lab} · ${sourceOf(dup.source).second.lowercase()}. Слей ги – ще добавя само показателите, които липсват там.", 13.sp, 500, C.ink, line = 18.sp)
+            Pill("Слей с него", true, {
+                val n = Store.mergeInto(dup, rows.mapNotNull { it.toReading() })
+                Store.current.value = pid
+                Ui.home(); Ui.go(Screen.Test(dup.id))
+                Ui.toast = if (n == 0) "Всичко вече го имаше – нищо не е дублирано" else "Добавих $n показателя към него"
+            })
+        }
+        BigButton(if (editing != null) "Запази промените" else if (dup != null) "Запази отделно" else "Запази ${rows.size} показателя", Ico.CHECK, onClick = {
             val readings = rows.mapNotNull { it.toReading() }
             if (editing != null) {
                 Store.updateTest(editing.copy(profileId = pid, date = parsedDate ?: editing.date, lab = lab ?: editing.lab, readings = readings.distinctBy { it.markerId },
@@ -616,6 +640,30 @@ fun parseDate(s: String): String? {
     val m = Regex("(\\d{1,2})[./-](\\d{1,2})[./-](\\d{4})").find(s.trim()) ?: return null
     val (d, mo, y) = m.destructured
     return runCatching { LocalDate.of(y.toInt(), mo.toInt(), d.toInt()).toString() }.getOrNull()
+}
+
+/** Редът от снимката, от който е прочетена стойността – за бърза проверка. */
+@Composable
+private fun PhotoStrip(shot: Pair<android.graphics.Bitmap, List<bg.anastasov.izsledvaniya.data.Word>>, r: bg.anastasov.izsledvaniya.data.Reading) {
+    val img = remember(r) {
+        val (bmp, words) = shot
+        fun n(s: String) = s.lowercase().replace(',', '.').trim()
+        val name = r.raw.split(Regex("[\\s(]+")).firstOrNull { it.length >= 3 }?.let { n(it) }
+        val value = n(bg.anastasov.izsledvaniya.data.Num.exact(r.value))
+        val w = (if (name != null) words.firstOrNull { n(it.text).startsWith(name.take(6)) } else null)
+            ?: words.firstOrNull { n(it.text) == value }
+        w?.let {
+            val h = (it.bottom - it.top).coerceAtLeast(12)
+            val top = (it.top - h * 0.6).toInt().coerceIn(0, bmp.height - 1)
+            val bot = (it.bottom + h * 0.6).toInt().coerceIn(top + 1, bmp.height)
+            runCatching { android.graphics.Bitmap.createBitmap(bmp, 0, top, bmp.width, bot - top).asImageBitmap() }.getOrNull()
+        }
+    } ?: return
+    androidx.compose.foundation.Image(
+        img, "Редът от снимката",
+        Modifier.fillMaxWidth().padding(bottom = 4.dp).clip(RoundedCornerShape(10.dp)).border(1.dp, C.line, RoundedCornerShape(10.dp)),
+        contentScale = androidx.compose.ui.layout.ContentScale.FillWidth
+    )
 }
 
 @Composable

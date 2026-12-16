@@ -1,0 +1,186 @@
+package bg.anastasov.izsledvaniya.apt
+
+import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+/**
+ * Справка за лекарство, добавка или хомеопатия: действие, начин на прием, съвети и внимание.
+ * Идва от справочника meds.json (вграден + обновява се от GitHub), Open Food Facts по баркод и Уикипедия.
+ */
+data class Info(
+    val id: String = "",
+    val kind: String = "",
+    val title: String = "",
+    val what: String = "",
+    val how: String = "",
+    val whenTo: String = "",
+    val food: String = "",
+    val tips: List<String> = emptyList(),
+    val warn: List<String> = emptyList(),
+    val markers: List<String> = emptyList(),
+    val dose: String = "",
+    /** От интернет: съставки, количество, марка и откъде е взето. */
+    val ingredients: String = "",
+    val wiki: String = "",
+    val sources: List<Pair<String, String>> = emptyList(),
+)
+
+/** Какво се намери по баркода в Open Food Facts. */
+data class Product(val name: String, val brand: String, val quantity: String, val ingredients: String, val url: String)
+
+object MedInfo {
+    private const val URL_RAW = "https://raw.githubusercontent.com/ivo831012/izsledvaniya/main/meds.json"
+    private var items: List<Info> = emptyList()
+    private var words: List<Pair<String, Info>> = emptyList()
+    private var loaded = false
+
+    private fun file(ctx: Context) = File(ctx.filesDir, "meds.json")
+
+    private fun list(a: JSONArray?) = a?.let { x -> (0 until x.length()).map { x.getString(it) } } ?: emptyList()
+
+    private fun parse(text: String): List<Info> {
+        val a = JSONObject(text).getJSONArray("items")
+        val out = ArrayList<Info>()
+        val w = ArrayList<Pair<String, Info>>()
+        for (i in 0 until a.length()) {
+            val o = a.getJSONObject(i)
+            val it = Info(
+                o.optString("id"), o.optString("kind"), o.optString("title"), o.optString("what"), o.optString("how"),
+                o.optString("when"), o.optString("food"), list(o.optJSONArray("tips")), list(o.optJSONArray("warn")),
+                list(o.optJSONArray("markers")), o.optString("dose")
+            )
+            out += it
+            list(o.optJSONArray("words")).forEach { k -> w += k.lowercase() to it }
+        }
+        words = w.sortedByDescending { it.first.length }
+        return out
+    }
+
+    fun init(ctx: Context) {
+        if (loaded) return
+        val f = file(ctx)
+        val text = if (f.exists()) f.readText() else runCatching { ctx.assets.open("meds.json").bufferedReader().use { it.readText() } }.getOrNull()
+        text?.let { t -> runCatching { items = parse(t) } }
+        loaded = true
+    }
+
+    /** Обновява справочника от GitHub (веднъж на ден е достатъчно). */
+    suspend fun refresh(ctx: Context) = withContext(Dispatchers.IO) {
+        runCatching {
+            val f = file(ctx)
+            if (f.exists() && System.currentTimeMillis() - f.lastModified() < 20 * 3600_000L) return@runCatching
+            val text = get("$URL_RAW?t=${System.currentTimeMillis() / 3600000}") ?: return@runCatching
+            val parsed = parse(text)
+            if (parsed.isNotEmpty()) { f.writeText(text); items = parsed }
+        }
+    }
+
+    private fun hit(name: String, w: String): Boolean {
+        if (w.length > 4) return name.contains(w)
+        // Къси думи (d3, k2, b12, c30) – само като отделна дума.
+        return Regex("(^|[^\\p{L}\\p{N}])" + Regex.escape(w) + "($|[^\\p{L}\\p{N}])").containsMatchIn(name)
+    }
+
+    /** Справката от справочника по име (и вид). */
+    fun local(ctx: Context, m: Med): Info? {
+        init(ctx)
+        if (m.kind == MedKind.HOMEO) return items.firstOrNull { it.id == "homeo" }
+        val n = (m.name + " " + m.strength).lowercase()
+        return words.firstOrNull { (w, _) -> hit(n, w) }?.second
+    }
+
+    // ---------- интернет ----------
+
+    private fun get(url: String): String? = runCatching {
+        val c = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 8000; readTimeout = 12000; useCaches = false
+            setRequestProperty("User-Agent", "Izsledvaniya-Android/1.0 (ivo831012@users.noreply.github.com)")
+        }
+        if (c.responseCode != 200) null else c.inputStream.bufferedReader().use { it.readText() }
+    }.getOrNull()
+
+    /** Хранителни добавки по баркод (EAN-13/EAN-8) в Open Food Facts. */
+    suspend fun byBarcode(code: String): Product? = withContext(Dispatchers.IO) {
+        if (!code.all { it.isDigit() } || (code.length != 13 && code.length != 8 && code.length != 12)) return@withContext null
+        val text = get("https://world.openfoodfacts.org/api/v2/product/$code.json?fields=product_name,product_name_bg,brands,quantity,ingredients_text,ingredients_text_bg")
+            ?: return@withContext null
+        runCatching {
+            val o = JSONObject(text)
+            if (o.optInt("status") != 1) return@runCatching null
+            val p = o.getJSONObject("product")
+            val name = p.optString("product_name_bg").ifBlank { p.optString("product_name") }.trim()
+            if (name.isEmpty()) null else Product(
+                name, p.optString("brands").substringBefore(',').trim(), p.optString("quantity").trim(),
+                p.optString("ingredients_text_bg").ifBlank { p.optString("ingredients_text") }.trim().take(600),
+                "https://world.openfoodfacts.org/product/$code"
+            )
+        }.getOrNull()
+    }
+
+    /** Кратко описание от българската Уикипедия (по активното вещество или името). */
+    suspend fun wiki(term: String): Pair<String, String>? = withContext(Dispatchers.IO) {
+        val q = term.trim().split(Regex("\\s+")).take(2).joinToString(" ").trim()
+        if (q.length < 3) return@withContext null
+        // Търсене → първата статия → резюме.
+        val search = get("https://bg.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=1&srsearch=" + URLEncoder.encode(q, "UTF-8"))
+            ?: return@withContext null
+        val title = runCatching {
+            JSONObject(search).getJSONObject("query").getJSONArray("search").getJSONObject(0).getString("title")
+        }.getOrNull() ?: return@withContext null
+        val sum = get("https://bg.wikipedia.org/api/rest_v1/page/summary/" + URLEncoder.encode(title.replace(' ', '_'), "UTF-8").replace("+", "%20"))
+            ?: return@withContext null
+        runCatching {
+            val o = JSONObject(sum)
+            if (o.optString("type") == "disambiguation") return@runCatching null
+            val ex = o.optString("extract").trim()
+            // Само ако статията наистина е за вещество/лекарство/растение.
+            val medical = Regex("лекарств|вещество|витамин|минерал|медикамент|антибиотик|хормон|аналгетик|растение|ензим|киселина|добавка|елемент|съединение", RegexOption.IGNORE_CASE).containsMatchIn(ex)
+            if (ex.isEmpty() || !medical) null else ex.take(700) to o.optJSONObject("content_urls")?.optJSONObject("mobile")?.optString("page").orEmpty()
+        }.getOrNull()
+    }
+
+    /** Всичко за лекарството: справочник + Уикипедия. Пази се в кеша на аптечката. */
+    suspend fun full(ctx: Context, m: Med): Info {
+        val base = local(ctx, m) ?: Info(title = m.name)
+        val term = if (base.id.isNotEmpty() && base.id != "homeo") base.title else m.name
+        val w = if (m.kind == MedKind.HOMEO) null else wiki(term)
+        val src = ArrayList<Pair<String, String>>()
+        if (base.id.isNotEmpty()) src += "Справочник на „Изследвания“" to "https://github.com/ivo831012/izsledvaniya/blob/main/meds.json"
+        w?.let { if (it.second.isNotEmpty()) src += "Уикипедия" to it.second }
+        return base.copy(wiki = w?.first.orEmpty(), sources = src)
+    }
+
+    // ---------- кеш на телефона (за да не се тегли всеки път) ----------
+
+    private fun cacheFile(ctx: Context) = File(ctx.filesDir, "apt_info.json")
+
+    fun cached(ctx: Context, key: String): Info? = runCatching {
+        val o = JSONObject(cacheFile(ctx).readText()).optJSONObject(key) ?: return null
+        Info(
+            o.optString("id"), o.optString("kind"), o.optString("title"), o.optString("what"), o.optString("how"),
+            o.optString("when"), o.optString("food"), list(o.optJSONArray("tips")), list(o.optJSONArray("warn")),
+            list(o.optJSONArray("markers")), o.optString("dose"), o.optString("ing"), o.optString("wiki"),
+            list(o.optJSONArray("src")).mapNotNull { s -> s.split("\t").takeIf { it.size == 2 }?.let { it[0] to it[1] } }
+        )
+    }.getOrNull()
+
+    fun keep(ctx: Context, key: String, i: Info) = runCatching {
+        val f = cacheFile(ctx)
+        val root = if (f.exists()) JSONObject(f.readText()) else JSONObject()
+        root.put(key, JSONObject().apply {
+            put("id", i.id); put("kind", i.kind); put("title", i.title); put("what", i.what); put("how", i.how); put("when", i.whenTo)
+            put("food", i.food); put("tips", JSONArray(i.tips)); put("warn", JSONArray(i.warn)); put("markers", JSONArray(i.markers))
+            put("dose", i.dose); put("ing", i.ingredients); put("wiki", i.wiki); put("src", JSONArray(i.sources.map { "${it.first}\t${it.second}" }))
+        })
+        f.writeText(root.toString())
+    }
+
+    fun key(m: Med) = m.kind.name + ":" + m.name.trim().lowercase()
+}

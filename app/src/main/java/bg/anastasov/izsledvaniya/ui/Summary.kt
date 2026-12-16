@@ -255,6 +255,18 @@ fun SearchScreen() {
     }
     val have = latest.keys.filter(::match).sortedBy { Markers.nameOf(it) }
     val rest = if (needle.isEmpty()) emptyList() else Markers.all.map { it.id }.filter { it !in latest && match(it) }.take(20)
+    // Търсене навсякъде: лекарства (и от аптечката), прегледи и текст в документите.
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val cabinet = remember { runCatching { bg.anastasov.izsledvaniya.apt.AptStore.load(ctx).meds }.getOrDefault(emptyList()) }
+    val medHits = if (needle.length < 2) emptyList() else
+        (Store.medsOf(pid).map { it.name to (it.dose.ifBlank { "Лекарства" }) } +
+            cabinet.map { it.name to (listOf(it.kind.title, it.strength).filter { s -> s.isNotBlank() }.joinToString(" · ") + " · в аптечката") })
+            .filter { it.first.lowercase().contains(needle) }.distinctBy { it.first.lowercase() }.take(8)
+    val visitHits = if (needle.length < 2) emptyList() else Store.visitsOf(pid).filter { v ->
+        listOf(v.specialty, v.kind, v.doctor, v.place, v.reason, v.notes).any { it.lowercase().contains(needle) }
+    }.take(8)
+    val docHits = if (needle.length < 3) emptyList() else Store.visitsOf(pid).flatMap { v -> v.files.map { v to it } }
+        .filter { (_, a) -> a.text.lowercase().contains(needle) || a.name.lowercase().contains(needle) }.take(8)
 
     Column(Modifier.fillMaxSize().imePadding()) {
         Row(
@@ -268,7 +280,7 @@ fun SearchScreen() {
             ) {
                 Icon(Ico.SEARCH, C.muted, 18.dp)
                 Box(Modifier.weight(1f).padding(start = 10.dp)) {
-                    if (q.isEmpty()) T("Търси: холестерол, D, TSH…", 16.sp, 500, C.muted, maxLines = 1)
+                    if (q.isEmpty()) T("Показател, лекарство, преглед…", 16.sp, 500, C.muted, maxLines = 1)
                     BasicTextField(
                         q, { q = it }, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true,
                         textStyle = TextStyle(fontFamily = Golos, fontWeight = FontWeight(700), fontSize = 16.sp, color = C.ink),
@@ -279,7 +291,28 @@ fun SearchScreen() {
             }
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (have.isEmpty() && rest.isEmpty()) T(if (latest.isEmpty()) "Още няма изследвания." else "Нищо не намерих за „$q“.", 15.sp, 500, C.muted, Modifier.padding(top = 12.dp))
+            if (have.isEmpty() && rest.isEmpty() && medHits.isEmpty() && visitHits.isEmpty() && docHits.isEmpty())
+                T(if (latest.isEmpty() && needle.isEmpty()) "Търси показател, лекарство, преглед или дума в документите." else "Нищо не намерих за „$q“.", 15.sp, 500, C.muted, Modifier.padding(top = 12.dp))
+            if (medHits.isNotEmpty()) {
+                T("Лекарства и добавки", 13.sp, 700, C.muted, Modifier.padding(top = 6.dp))
+                medHits.forEach { (n, sub) -> SearchHit(Ico.PILL, n, sub) {
+                    if (sub.endsWith("в аптечката")) { bg.anastasov.izsledvaniya.apt.Apt.want = "cabinet"; Ui.tab(Screen.Apteka) } else Ui.go(Screen.Meds)
+                } }
+            }
+            if (visitHits.isNotEmpty()) {
+                T("Прегледи", 13.sp, 700, C.muted, Modifier.padding(top = 6.dp))
+                visitHits.forEach { v -> SearchHit(Ico.STETH, listOf(v.specialty, v.kind).filter { it.isNotBlank() }.joinToString(" · ").ifEmpty { "Преглед" },
+                    listOf(dateBg(v.date), v.doctor, v.reason).filter { it.isNotBlank() }.joinToString(" · ")) { Ui.go(Screen.Visit(v.id)) } }
+            }
+            if (docHits.isNotEmpty()) {
+                T("В документите", 13.sp, 700, C.muted, Modifier.padding(top = 6.dp))
+                docHits.forEach { (v, a) ->
+                    val i = a.text.lowercase().indexOf(needle)
+                    val snip = if (i < 0) a.name else "…" + a.text.substring((i - 30).coerceAtLeast(0), (i + needle.length + 50).coerceAtMost(a.text.length)).replace('\n', ' ') + "…"
+                    SearchHit(Ico.FILE, (v.specialty.ifBlank { v.kind }) + " · " + dateBg(v.date), snip) { openFile(ctx, a) }
+                }
+            }
+            if (have.isNotEmpty() && (medHits.isNotEmpty() || visitHits.isNotEmpty() || docHits.isNotEmpty())) T("Показатели", 13.sp, 700, C.muted, Modifier.padding(top = 6.dp))
             have.forEachIndexed { i, id ->
                 val (r, t) = latest.getValue(id)
                 val shape = RoundedCornerShape(16.dp)
@@ -305,6 +338,19 @@ fun SearchScreen() {
                 }
             }
             Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+
+@Composable
+private fun SearchHit(ic: String, title: String, sub: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.card).tap(scaleTo = 0.98f, onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(ic, C.blueText, 20.dp)
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            T(title, 15.sp, 700, C.ink, maxLines = 1)
+            T(sub, 12.sp, 500, C.muted, maxLines = 2)
         }
     }
 }

@@ -15,6 +15,8 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxSize
@@ -68,6 +70,7 @@ sealed class Screen {
     object Screening : Screen()
     object Feel : Screen()
     object Docs : Screen()
+    object Growth : Screen()
     object Timeline : Screen()
     data class LabHistory(val slipId: String) : Screen()
     data class Visit(val id: String?) : Screen()
@@ -97,6 +100,13 @@ object Ui {
     /** "Какво е това?": the name being asked about and what to do with the chosen marker. */
     var pick by mutableStateOf<Pair<String, (String) -> Unit>?>(null)
 
+    /** „Изтрито · Върни“: [restore] го връща, [finish] довършва изтриването (файлове), когато времето изтече. */
+    class Undo(val text: String, val restore: () -> Unit, val finish: () -> Unit = {})
+    var undo by mutableStateOf<Undo?>(null)
+    fun deleted(text: String, restore: () -> Unit, finish: () -> Unit = {}) { undo?.finish?.invoke(); undo = Undo(text, restore, finish) }
+    /** Снимката на изследването и думите в нея – за реда от снимката до всяка стойност при проверката. */
+    var shot: Pair<android.graphics.Bitmap, List<bg.anastasov.izsledvaniya.data.Word>>? = null
+
     /** Several photos of one result sheet (page 1, 2, 3…) read together. */
     fun readFiles(ctx: Context, scope: CoroutineScope, uris: List<Uri>) {
         if (uris.isEmpty()) return
@@ -109,6 +119,7 @@ object Ui {
                 mlb.append(runCatching { Reader.mlRows(ctx, u) }.getOrDefault("")).append('\n')
             }
             busy = null
+            if (!appendPage) shot = null
             deliverPhoto(sb.toString(), mlb.toString(), "Снимки")
         }
     }
@@ -161,6 +172,11 @@ object Ui {
             if (isPdf) { deliver(text, "PDF"); return@launch }
             busy = "Проверявам цифрите…"
             val ml = runCatching { Reader.mlRows(ctx, uri) }.getOrDefault("")
+            shot = if (appendPage) shot else runCatching {
+                val words = Reader.mlWords(ctx, uri)
+                val bmp = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Reader.loadBitmap(ctx, uri, 2000) }
+                if (bmp != null && words.isNotEmpty()) bmp to words else null
+            }.getOrNull()
             busy = null
             deliverPhoto(text, ml, "Снимка")
         }
@@ -180,6 +196,7 @@ object Ui {
     }
 
     fun openText(text: String, source: String, slipId: String? = null, labHint: String? = null) {
+        shot = null
         val p = Parser.parse(text)
         if (p.readings.isEmpty()) {
             toast = if (text.isBlank()) "Не успях да прочета нищо — опитай пак с по-ясна снимка" else "Не намерих показатели в този текст"
@@ -219,7 +236,7 @@ private fun Screen.depth(): Int = when (this) {
     Screen.Settings, is Screen.System, is Screen.Test, is Screen.Slip -> 1
     is Screen.Browser -> 2
     is Screen.Review -> 3
-    Screen.Summary, Screen.Search, is Screen.Profile, Screen.Vitals, Screen.Donations, Screen.Visits, Screen.Screening, Screen.Feel, Screen.Docs, Screen.Timeline, Screen.Meds, Screen.Calc, Screen.Panels -> 1
+    Screen.Summary, Screen.Search, is Screen.Profile, Screen.Vitals, Screen.Donations, Screen.Visits, Screen.Screening, Screen.Feel, Screen.Docs, Screen.Growth, Screen.Timeline, Screen.Meds, Screen.Calc, Screen.Panels -> 1
     is Screen.Panel, is Screen.Visit, is Screen.LabHistory -> 2
     is Screen.Marker, is Screen.Compare -> 2
 }
@@ -230,7 +247,7 @@ fun App() {
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) { delay(1500); Ui.checkUpdate(ctx, scope, silent = true) }
-    LaunchedEffect(Unit) { delay(2500); bg.anastasov.izsledvaniya.data.MarkerDb.refresh(); bg.anastasov.izsledvaniya.data.Icd.refresh()
+    LaunchedEffect(Unit) { delay(2500); bg.anastasov.izsledvaniya.data.MarkerDb.refresh(); bg.anastasov.izsledvaniya.data.Icd.refresh(); bg.anastasov.izsledvaniya.apt.MedInfo.refresh(ctx)
         // Results that came in while the app was closed.
         runCatching { bg.anastasov.izsledvaniya.data.GLab.checkWaiting(ctx) } }
     LaunchedEffect(Ui.pendingUri) {
@@ -285,6 +302,7 @@ fun App() {
                 Screen.Screening -> ScreeningScreen()
                 Screen.Feel -> FeelScreen()
                 Screen.Docs -> DocsScreen()
+                Screen.Growth -> GrowthScreen()
                 Screen.Timeline -> TimelineScreen()
                 is Screen.LabHistory -> LabHistoryScreen(s.slipId)
                 is Screen.Visit -> VisitScreen(s.id)
@@ -314,6 +332,22 @@ fun App() {
             }
         }
         LaunchedEffect(Ui.toast) { if (Ui.toast != null) { delay(2600); Ui.toast = null } }
+
+        // „Върни“ след изтриване – 6 секунди.
+        AnimatedVisibility(
+            visible = Ui.undo != null,
+            enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 96.dp, start = 20.dp, end = 20.dp)
+        ) {
+            val u = Ui.undo
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.ink).padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                T(u?.text ?: "", 14.sp, 700, C.paper, Modifier.weight(1f), maxLines = 1)
+                Box(Modifier.clip(RoundedCornerShape(12.dp)).background(C.sky).tap { u?.restore?.invoke(); Ui.undo = null; Ui.toast = "Върнато" }.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    T("Върни", 14.sp, 900, C.ink)
+                }
+            }
+        }
+        LaunchedEffect(Ui.undo) { val u = Ui.undo ?: return@LaunchedEffect; delay(6000); if (Ui.undo === u) { u.finish(); Ui.undo = null } }
     }
     }
 }

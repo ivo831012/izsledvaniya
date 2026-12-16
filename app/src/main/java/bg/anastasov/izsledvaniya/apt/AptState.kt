@@ -59,9 +59,14 @@ class AppState(private val ctx: Context) {
         }
     }
 
+    /** Маха лекарството с „Върни“ за 6 секунди; снимката се трие чак след това. */
     fun deleteMed(id: Long) {
-        med(id)?.photo?.takeIf { it.isNotEmpty() }?.let { runCatching { java.io.File(it).delete() } }
+        val m = med(id) ?: return
+        val takes = db.takes.filter { it.med == id }
         change { d -> d.copy(meds = d.meds.filter { it.id != id }, takes = d.takes.filter { it.med != id }) }
+        bg.anastasov.izsledvaniya.ui.Ui.deleted("${m.name} е махнато", {
+            change { d -> if (d.meds.any { it.id == id }) d else d.copy(meds = d.meds + m, takes = d.takes + takes) }
+        }) { m.photo.takeIf { it.isNotEmpty() }?.let { runCatching { java.io.File(it).delete() } } }
     }
 
     /** Записва човека и в профила му в „Изследвания“ (нов човек = нов профил). */

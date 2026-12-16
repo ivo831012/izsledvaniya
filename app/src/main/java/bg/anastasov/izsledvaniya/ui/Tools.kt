@@ -71,6 +71,7 @@ import bg.anastasov.izsledvaniya.data.Markers
 import bg.anastasov.izsledvaniya.data.Med
 import bg.anastasov.izsledvaniya.data.Panels
 import bg.anastasov.izsledvaniya.data.Store
+import bg.anastasov.izsledvaniya.data.Growth
 import bg.anastasov.izsledvaniya.data.Vital
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -245,6 +246,13 @@ fun ToolsGrid(pid: String, modifier: Modifier = Modifier) {
             ToolTile(Ico.SHIELD, "Профилактика", if (due == 0) "Всичко е навреме" else "$due за правене", Modifier.weight(1f).appear(4)) { Ui.go(Screen.Screening) }
             val docs = Store.visitsOf(pid).sumOf { it.files.size }
             ToolTile(Ico.FILE, "Документи", if (docs == 0) "Епикризи, направления, рецепти" else "$docs файла · търсене", Modifier.weight(1f).appear(5)) { Ui.go(Screen.Docs) }
+        }
+        // Растеж – за деца (и когато възрастта още не е въведена).
+        val pa = Store.profile(pid).ageAt(LocalDate.now())
+        if (pa == null || pa < Growth.MAX_AGE) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            val last = Store.vitalsOf(pid, "height").lastOrNull()
+            ToolTile(Ico.UP, "Растеж", last?.let { "${fmt(it.a)} см · ${dateBg(it.time.take(10))}" } ?: "Ръст и тегло на детето", Modifier.weight(1f).appear(6)) { Ui.go(Screen.Growth) }
+            Spacer(Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             ToolTile(Ico.CALC, "Калкулатори", "HOMA, eGFR, единици…", Modifier.weight(1f).appear(2)) { Ui.go(Screen.Calc) }
@@ -488,7 +496,7 @@ fun MedsScreen() {
     // Лекарствата от аптечката (в същото приложение): с напомняне за прием са отбелязани предварително.
     val cabinet = remember(pid) {
         val db = bg.anastasov.izsledvaniya.apt.AptStore.load(ctx)
-        db.meds.filter { m -> m.owner.isEmpty() || m.owner == pid }.map { m ->
+        db.meds.filter { m -> m.plan == null && (m.owner.isEmpty() || m.owner == pid) }.map { m ->
             val p = m.plan
             val dose = listOfNotNull(
                 p?.let { "${it.amount} ${m.form.unit}" },
@@ -542,15 +550,20 @@ fun MedsScreen() {
                     Modifier.fillMaxWidth().appear(i).soft(shape).clip(shape).background(C.card).padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    val fromApt = m.id.startsWith("apt:")
                     Box(Modifier.size(10.dp).clip(CircleShape).background(if (m.end == null) C.sky else C.line))
                     Column(Modifier.weight(1f).padding(start = 6.dp)) {
-                        T(m.name + if (m.dose.isNotBlank()) " · " + m.dose else "", 16.sp, 700, C.ink, maxLines = 1)
-                        T("от ${dateBg(m.start)} · " + (m.end?.let { "до ${dateBg(it)}" } ?: "още го взимаш"), 12.sp, 500, C.muted)
+                        T(m.name, 16.sp, 700, C.ink, maxLines = 1)
+                        if (m.dose.isNotBlank()) T(m.dose, 13.sp, 500, C.ink, maxLines = 2)
+                        T(if (fromApt) "от аптечката · напомняне за прием" else "от ${dateBg(m.start)} · " + (m.end?.let { "до ${dateBg(it)}" } ?: "още го взимаш"), 12.sp, 500, if (fromApt) C.blueText else C.muted)
                     }
-                    if (m.end == null) Box(Modifier.height(36.dp).clip(CircleShape).border(2.dp, C.ink, CircleShape).tap {
+                    if (fromApt) Box(Modifier.height(36.dp).clip(CircleShape).border(2.dp, C.ink, CircleShape).tap {
+                        bg.anastasov.izsledvaniya.apt.Apt.want = "cabinet"; Ui.tab(Screen.Apteka)
+                    }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) { T("Аптечка", 13.sp, 700, C.ink) }
+                    else if (m.end == null) Box(Modifier.height(36.dp).clip(CircleShape).border(2.dp, C.ink, CircleShape).tap {
                         Store.saveMed(m.copy(end = LocalDate.now().toString())); Ui.toast = "Отбелязах, че спря ${m.name}"
                     }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) { T("Спрях", 13.sp, 700, C.ink) }
-                    Box(Modifier.size(36.dp).clip(CircleShape).tap { Store.deleteMed(m.id) }, contentAlignment = Alignment.Center) { Icon(Ico.TRASH, C.muted, 18.dp) }
+                    if (!fromApt) Box(Modifier.size(36.dp).clip(CircleShape).tap { Store.removeMed(m.id)?.let { back -> Ui.deleted("${m.name} е махнато", back) } }, contentAlignment = Alignment.Center) { Icon(Ico.TRASH, C.muted, 18.dp) }
                 }
             }
             if (cabinet.isNotEmpty()) {
@@ -568,7 +581,7 @@ fun MedsScreen() {
                     val shape = RoundedCornerShape(22.dp)
                     Column(Modifier.fillMaxWidth().soft(shape).clip(shape).background(C.card).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         T("От аптечката", 17.sp, 900, C.ink)
-                        T("Отбележи какво взимаш сега. Тези с напомняне за прием и витамините са избрани.", 12.sp, 500, C.muted, line = 16.sp)
+                        T("Отбележи какво взимаш сега. Тези с напомняне за прием вече са в списъка.", 12.sp, 500, C.muted, line = 16.sp)
                         offered.forEach { m ->
                             val on = m.name in chosen
                             Row(

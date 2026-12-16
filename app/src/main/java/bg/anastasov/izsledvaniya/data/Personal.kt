@@ -89,8 +89,27 @@ object MedEffects {
 
     fun explain(pid: String, date: String, markerId: String): List<String> = activeOn(pid, date).flatMap { m ->
         val n = m.name.lowercase()
-        rules.filter { r -> r.words.any { n.contains(it) } }.mapNotNull { it.effects[markerId] }
+        val hits = rules.filter { r -> r.words.any { n.contains(it) } }.mapNotNull { it.effects[markerId] }
+        // Дозата също има значение – казваме я.
+        val dose = if (hits.isNotEmpty() && m.dose.isNotBlank()) listOf("${m.name}: ${m.dose}.") else emptyList()
+        val vitD = if ((markerId == "vitd" || markerId == "ca") && hits.isNotEmpty()) dailyIu(m.dose)?.let { iu ->
+            when {
+                iu >= 4000 -> listOf("Това е около ${iu.toInt()} IU витамин D на ден — над 4000 IU само под лекарски контрол.")
+                iu < 1000 && markerId == "vitd" -> listOf("Около ${iu.toInt()} IU на ден — при ниско ниво често не стига; обсъди дозата с лекаря.")
+                else -> emptyList()
+            }
+        } ?: emptyList() else emptyList()
+        hits + dose + vitD
     }.distinct()
+
+    /** „2000 IU · 1 капс. × 2 на ден“ → 4000. */
+    fun dailyIu(dose: String): Double? {
+        val iu = Regex("(\\d+(?:[.,]\\d+)?)\\s*(?:IU|МЕ|ME)", RegexOption.IGNORE_CASE).find(dose)?.groupValues?.get(1)?.replace(',', '.')?.toDoubleOrNull() ?: return null
+        val x = Regex("(\\d+)\\s*\\S*\\s*×\\s*(\\d+)\\s*на ден").find(dose)
+        val n = x?.let { it.groupValues[1].toInt() * it.groupValues[2].toInt() } ?: 1
+        val weekly = Regex("\\((\\d) дни седмично\\)").find(dose)?.groupValues?.get(1)?.toInt()
+        return iu * n * (weekly?.let { it / 7.0 } ?: 1.0)
+    }
 
     fun takes(pid: String, date: String, vararg words: String) = activeOn(pid, date).any { m -> words.any { m.name.lowercase().contains(it) } }
 }

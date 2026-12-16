@@ -46,7 +46,7 @@ object Apt {
 fun AptechkaScreen(bottomBar: @Composable () -> Unit) {
     val ctx = LocalContext.current
     val a = remember { Apt.state(ctx) }
-    Th.c = LightPal
+    Th.c = if (bg.anastasov.izsledvaniya.ui.Theme.dark) DarkPal else LightPal
     LaunchedEffect(Unit) { a.reload(); Notify.channels(ctx); Notify.schedule(ctx) }
     LaunchedEffect(Unit) { while (true) { delay(30_000); a.tick() } }
     LaunchedEffect(Apt.want) {
@@ -74,14 +74,26 @@ private fun Root(bottomBar: @Composable () -> Unit) {
         scope.launch {
             val f = Scan.photo(ctx, shotUri, id)
             a.busy = ""
-            a.open(Screen.Edit(draft(a, id, f), true))
+            a.open(Screen.Edit(draft(a, id, f, ctx), true))
         }
     }
     fun scanBarcode() {
         scope.launch {
             val raw = Scan.barcode(ctx) ?: return@launch
-            val f = Scan.gs1(raw)
-            a.open(Screen.Edit(draft(a, System.currentTimeMillis(), f), true))
+            var f = Scan.gs1(raw)
+            // Непознат баркод на добавка → търси в Open Food Facts.
+            if (f.gtin.isNotEmpty() && a.db.settings.known[f.gtin] == null && a.db.meds.none { it.gtin == f.gtin }) {
+                a.busy = "Търся по баркода…"
+                val p = MedInfo.byBarcode(f.gtin)
+                a.busy = ""
+                if (p != null) {
+                    f = f.copy(name = listOf(p.brand, p.name).filter { it.isNotBlank() }.distinct().joinToString(" "), kind = MedKind.SUPP,
+                        strength = Scan.strength(p.name + " " + p.quantity))
+                    MedInfo.keep(ctx, "gtin:" + f.gtin, Info(title = p.name, ingredients = p.ingredients, sources = listOf("Open Food Facts" to p.url)))
+                    a.say("Намерих: ${f.name}")
+                } else if (f.name.isEmpty()) a.say("Не намерих баркода в интернет – напиши името")
+            }
+            a.open(Screen.Edit(draft(a, System.currentTimeMillis(), f, ctx), true))
         }
     }
 
@@ -174,13 +186,19 @@ private fun Root(bottomBar: @Composable () -> Unit) {
     }
 }
 
-private fun draft(a: AppState, id: Long, f: Found): Med {
+private fun draft(a: AppState, id: Long, f: Found, ctx: Context): Med {
     val known = if (f.gtin.isNotEmpty()) a.db.settings.known[f.gtin] else null
     val prev = if (f.gtin.isNotEmpty()) a.db.meds.firstOrNull { it.gtin == f.gtin } else null
-    return Med(
+    val m = Med(
         id, known ?: f.name, prev?.form ?: Form.TAB, -1, f.expY, f.expM,
-        cat = prev?.cat ?: "", gtin = f.gtin, photo = f.photo, owner = prev?.owner ?: ""
+        cat = prev?.cat ?: "", gtin = f.gtin, photo = f.photo, owner = prev?.owner ?: "",
+        kind = prev?.kind ?: f.kind ?: MedKind.MED, strength = prev?.strength ?: f.strength
     )
+    // Ако справочникът го познава като добавка/хомеопатия – слагаме вида сам.
+    if (prev == null && f.kind == null) MedInfo.local(ctx, m)?.let { i ->
+        return m.copy(kind = when (i.kind) { "supp" -> MedKind.SUPP; "homeo" -> MedKind.HOMEO; else -> MedKind.MED }, cat = if (i.kind == "supp" && m.cat.isEmpty()) "Витамини" else m.cat)
+    }
+    return m
 }
 
 /** Разделите на аптечката – в горната шапка. */

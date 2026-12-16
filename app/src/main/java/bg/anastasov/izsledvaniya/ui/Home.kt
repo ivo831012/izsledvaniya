@@ -154,7 +154,7 @@ fun SysTile(s: SysSummary, modifier: Modifier = Modifier) {
     val col = if (s.isBad) C.redText else C.blueText
     Column(
         modifier.height(118.dp).soft(shape).clip(shape).background(C.card)
-            .border(2.dp, if (s.isBad) C.red else Color.White, shape)
+            .border(2.dp, if (s.isBad) C.red else C.card, shape)
             .tap(scaleTo = 0.97f) { Ui.go(Screen.System(s.sys)) }.padding(14.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
@@ -279,7 +279,7 @@ private fun Favorites(pid: String) {
             val shape = RoundedCornerShape(20.dp)
             Column(
                 Modifier.width(150.dp).appear(i).soft(shape).clip(shape).background(C.card)
-                    .border(2.dp, if (bad) C.red else Color.White, shape)
+                    .border(2.dp, if (bad) C.red else C.card, shape)
                     .tap(scaleTo = 0.97f) { Ui.go(Screen.Marker(id)) }.padding(14.dp)
             ) {
                 T(Markers.nameOf(id), 13.sp, 700, C.muted, maxLines = 1)

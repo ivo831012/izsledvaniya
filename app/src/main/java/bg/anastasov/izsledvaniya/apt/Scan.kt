@@ -26,6 +26,9 @@ data class Found(
     val gtin: String = "",
     val photo: String = "",
     val source: String = "",
+    val strength: String = "",
+    val kind: MedKind? = null,
+    val text: String = "",
 )
 
 object Scan {
@@ -81,7 +84,27 @@ object Scan {
             .filter { l -> l.text.count { it.isLetter() } >= 4 && !Regex("(?i)exp|lot|годен|партида|mg|мг|ml|мл|\\d{2}/\\d{2}").containsMatchIn(l.text) }
             .maxByOrNull { (it.boundingBox?.height() ?: 0) * 10 + it.text.length }
             ?.text?.trim()?.let { pretty(it) } ?: ""
-        Found(name = name, expY = y, expM = m, photo = saved, source = "снимка")
+        Found(name = name, expY = y, expM = m, photo = saved, source = "снимка", strength = strength(text.text), kind = kindOf(text.text), text = text.text)
+    }
+
+    /** Силата от кутията: „2000 IU“, „500 mg“, „C30“. */
+    fun strength(t: String): String {
+        Regex("(?i)(?<![\\p{L}\\d])(\\d+(?:[.,]\\d+)?)\\s*(IU|МЕ|ME|mg|мг|mcg|µg|μg|мкг|g|г)(?![\\p{L}])").find(t)?.let {
+            val u = when (it.groupValues[2].lowercase()) { "iu", "ме", "me" -> "IU"; "mg", "мг" -> "мг"; "mcg", "µg", "μg", "мкг" -> "мкг"; else -> "г" }
+            return "${it.groupValues[1]} $u"
+        }
+        Regex("(?<![\\p{L}\\d])(\\d{1,3})\\s*(CH|DH|C|D)(?![\\p{L}\\d])").find(t)?.let { return "${it.groupValues[1]} ${it.groupValues[2]}" }
+        return ""
+    }
+
+    /** Добавка или хомеопатия по надписите на кутията. */
+    fun kindOf(t: String): MedKind? {
+        val l = t.lowercase()
+        return when {
+            Regex("хомеопат|homeopath|boiron|буаронс|гранули|\\b\\d{1,3}\\s?ch\\b").containsMatchIn(l) -> MedKind.HOMEO
+            Regex("хранителна добавка|food supplement|dietary supplement|nahrungsergänzung|добавка").containsMatchIn(l) -> MedKind.SUPP
+            else -> null
+        }
     }
 
     private fun pretty(s: String): String {

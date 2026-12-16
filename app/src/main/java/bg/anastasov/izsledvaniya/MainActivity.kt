@@ -34,7 +34,17 @@ class MainActivity : ComponentActivity() {
         Store.init(this)
         runCatching { bg.anastasov.izsledvaniya.data.Reminders.schedule(this) }
         handle(intent)
-        setContent { App() }
+        bg.anastasov.izsledvaniya.ui.Theme.load(this)
+        setContent {
+            val sysDark = androidx.compose.foundation.isSystemInDarkTheme()
+            bg.anastasov.izsledvaniya.ui.Theme.system = sysDark
+            val dark = bg.anastasov.izsledvaniya.ui.Theme.dark
+            androidx.compose.runtime.LaunchedEffect(dark) {
+                val style = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+            }
+            App()
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

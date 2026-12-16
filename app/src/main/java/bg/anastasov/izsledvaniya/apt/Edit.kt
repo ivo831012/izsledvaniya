@@ -28,7 +28,7 @@ fun EditScreen(start: Med, isNew: Boolean) {
         Row(Modifier.statusBarsPadding().padding(16.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             RoundBtn(Ic.CLOSE) { a.back() }
             Spacer(Modifier.width(12.dp))
-            T(if (isNew) "Ново лекарство" else "Промени", 20.sp, C.ink, 800, Modifier.weight(1f))
+            T(if (isNew) "Ново в аптечката" else "Промени", 20.sp, C.ink, 800, Modifier.weight(1f))
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 20.dp)) {
             if (isNew && start.name.isNotEmpty() || isNew && start.hasExp) {
@@ -43,7 +43,17 @@ fun EditScreen(start: Med, isNew: Boolean) {
                 Photo(m.photo, Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(22.dp)))
                 Spacer(Modifier.height(14.dp))
             }
-            Field(m.name, { m = m.copy(name = it) }, "Име", hint = "напр. Парацетамол 500 мг")
+            // Лекарство, добавка или хомеопатия.
+            Segmented(MedKind.entries.map { it.title }, m.kind.ordinal, Modifier.fillMaxWidth()) { i -> m = m.copy(kind = MedKind.entries[i]) }
+            Spacer(Modifier.height(14.dp))
+            Field(m.name, { m = m.copy(name = it) }, "Име", hint = when (m.kind) {
+                MedKind.MED -> "напр. Парацетамол"
+                MedKind.SUPP -> "напр. Витамин D3, Магнезий"
+                MedKind.HOMEO -> "напр. Арника, Оцилококцинум"
+            })
+            Spacer(Modifier.height(10.dp))
+            Field(m.strength, { m = m.copy(strength = it) }, "Сила на една " + (if (m.form == Form.CAP) "капсула" else if (m.form == Form.TAB) "таблетка" else "доза"),
+                hint = when (m.kind) { MedKind.MED -> "напр. 500 мг"; MedKind.SUPP -> "напр. 2000 IU, 400 мг"; MedKind.HOMEO -> "напр. 9 CH" })
 
             if (allergic.isNotEmpty()) {
                 Spacer(Modifier.height(12.dp))

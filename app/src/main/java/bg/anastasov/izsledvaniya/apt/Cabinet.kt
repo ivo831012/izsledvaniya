@@ -32,9 +32,13 @@ fun CabinetScreen() {
     var filter by remember { mutableStateOf("Всички") }
     val owners = db.members.map { it.name }
     val cats = Categories.filter { c -> db.meds.any { it.cat == c } }
+    val kinds = listOf(MedKind.SUPP to "Добавки", MedKind.HOMEO to "Хомеопатия").filter { (k, _) -> db.meds.any { it.kind == k } }
     val shown = db.meds.filter { m ->
         when (filter) {
             "Всички" -> true
+            "Лекарства" -> m.kind == MedKind.MED
+            "Добавки" -> m.kind == MedKind.SUPP
+            "Хомеопатия" -> m.kind == MedKind.HOMEO
             in owners -> Logic.ownerName(db, m.owner) == filter
             else -> m.cat == filter
         }
@@ -64,7 +68,7 @@ fun CabinetScreen() {
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                (listOf("Всички") + owners + cats).forEach { f -> Chip(f, filter == f) { filter = f } }
+                (listOf("Всички") + (if (kinds.isNotEmpty()) listOf("Лекарства") + kinds.map { it.second } else emptyList()) + owners + cats).forEach { f -> Chip(f, filter == f) { filter = f } }
             }
         }
         if (groups.isEmpty()) item {

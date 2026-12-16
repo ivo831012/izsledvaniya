@@ -15,10 +15,18 @@ enum class Form(val title: String, val unit: String, val tag: String) {
     SPRAY("Спрей", "бр.", "СПР"),
     CREAM("Мехлем", "бр.", "МЕХ"),
     SACH("Сашета", "саш.", "САШ"),
+    GRAN("Гранули", "гран.", "ГРН"),
+    POWDER("Прах", "доз.", "ПРХ"),
     AMP("Ампули", "амп.", "АМП"),
     OTHER("Друго", "бр.", "ДР");
 
     companion object { fun of(s: String) = entries.firstOrNull { it.name == s } ?: OTHER }
+}
+
+/** Лекарство, хранителна добавка или хомеопатия. */
+enum class MedKind(val title: String) {
+    MED("Лекарство"), SUPP("Добавка"), HOMEO("Хомеопатия");
+    companion object { fun of(s: String) = entries.firstOrNull { it.name == s } ?: MED }
 }
 
 val Categories = listOf("Болка и температура", "Простуда", "Алергия", "Стомах", "Сърце и кръвно", "Кожа и рани", "Витамини", "Деца", "Друго")
@@ -44,6 +52,9 @@ data class Med(
     val photo: String = "",
     val added: Long = System.currentTimeMillis(),
     val plan: Plan? = null,
+    val kind: MedKind = MedKind.MED,
+    /** Сила на една таблетка/капсула: „2000 IU“, „500 мг“, „C30“. */
+    val strength: String = "",
 ) {
     val hasExp get() = expY > 0 && expM in 1..12
     fun expEnd(): LocalDate? = if (hasExp) YearMonth.of(expY, expM).atEndOfMonth() else null
@@ -104,6 +115,7 @@ fun Med.json() = JSONObject().apply {
     put("id", id); put("name", name); put("form", form.name); put("qty", qty); put("expY", expY); put("expM", expM)
     put("owner", owner); put("cat", cat); put("note", note); put("opened", opened); put("gtin", gtin); put("photo", photo); put("added", added)
     plan?.let { p -> put("plan", JSONObject().put("times", JSONArray(p.times)).put("days", p.days).put("amount", p.amount)) }
+    put("kind", kind.name); put("str", strength)
 }
 
 fun medOf(o: JSONObject) = Med(
@@ -112,7 +124,9 @@ fun medOf(o: JSONObject) = Med(
     o.optJSONObject("plan")?.let { p ->
         val t = p.optJSONArray("times") ?: JSONArray()
         Plan((0 until t.length()).map { t.getInt(it) }, p.optInt("days", 127), p.optInt("amount", 1))
-    }
+    },
+    MedKind.of(o.s("kind")).let { k -> if (k == MedKind.MED && o.s("kind").isEmpty() && o.s("cat") == "Витамини") MedKind.SUPP else k },
+    o.s("str"),
 )
 
 fun Member.json() = JSONObject().apply {

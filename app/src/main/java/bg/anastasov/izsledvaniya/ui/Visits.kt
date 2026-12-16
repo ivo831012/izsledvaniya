@@ -327,7 +327,11 @@ fun VisitScreen(id: String?) {
                     ) {
                         T("Да изтрия ли прегледа и файловете му?", 14.sp, 700, C.redText, Modifier.weight(1f))
                         Pill("Не", false, { confirmDelete = false })
-                        Box(Modifier.height(40.dp).clip(CircleShape).background(C.red).tap { Store.deleteVisit(ctx, v0.id); Ui.back() }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.height(40.dp).clip(CircleShape).background(C.red).tap {
+                            val back = Store.removeVisit(v0.id); Ui.back()
+                            val vid = v0.id
+                            back?.let { Ui.deleted("Прегледът е изтрит", it) { java.io.File(ctx.filesDir, "visits/$vid").deleteRecursively() } }
+                        }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
                             T("Изтрий", 14.sp, 700, Color.White)
                         }
                     } else T("Изтрий прегледа", 14.sp, 700, C.redText, Modifier.tap { confirmDelete = true }.padding(vertical = 6.dp))

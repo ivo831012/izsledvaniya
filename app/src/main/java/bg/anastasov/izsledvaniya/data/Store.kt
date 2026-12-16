@@ -29,9 +29,18 @@ data class Profile(
     val sex: String = "",
     val birthYear: String = "",
     /** "", "veg" (вегетарианец), "vegan", "pesc" (пескетарианец), "lowcarb" — see [Diet]. */
-    val diet: String = ""
+    val diet: String = "",
+    /** Точна дата на раждане (ISO) – за растежа при деца. */
+    val born: String = ""
 ) {
     val age: Int? get() = birthYear.toIntOrNull()?.let { java.time.LocalDate.now().year - it }?.takeIf { it in 1..120 }
+
+    /** Възраст в години с дробна част (по точната дата, ако я има). */
+    fun ageAt(date: java.time.LocalDate): Double? {
+        val b = runCatching { java.time.LocalDate.parse(born) }.getOrNull()
+            ?: birthYear.toIntOrNull()?.let { java.time.LocalDate.of(it, 7, 1) } ?: return null
+        return java.time.temporal.ChronoUnit.DAYS.between(b, date) / 365.25
+    }
 }
 
 /** A file or photo kept with a visit, copied into the app's own storage. */
@@ -136,6 +145,8 @@ object Store {
         Icd.init(ctx)
         load()
         Markers.setLearned(HashMap(learned))
+        // Нормите по възраст и пол и за по-старите изследвания (само където лабораторията не е дала).
+        runCatching { val before = tests.toList(); tests.replaceAll { withNorms(it) }; if (tests.toList() != before) save() }
         if (profiles.isEmpty()) { profiles += Profile("me", "Аз"); save() }
         if (profiles.none { it.id == current.value }) current.value = profiles.first().id
     }
@@ -155,8 +166,36 @@ object Store {
     fun history(profileId: String, markerId: String): List<Pair<Reading, LabTest>> =
         testsOf(profileId).reversed().mapNotNull { t -> t.readings.firstOrNull { it.markerId == markerId }?.let { it to t } }
 
-    fun addTest(t: LabTest) { tests += t; save() }
-    fun updateTest(t: LabTest) { tests.replaceAll { if (it.id == t.id) t else it }; save() }
+    /** Където лабораторията не е дала норма – тази за възрастта и пола на човека. */
+    private fun withNorms(t: LabTest) = runCatching { t.copy(readings = Norms.fill(profile(t.profileId), t.date, t.readings)) }.getOrDefault(t)
+    fun addTest(t: LabTest) { tests += withNorms(t); save() }
+    fun updateTest(t: LabTest) { val n = withNorms(t); tests.replaceAll { if (it.id == t.id) n else it }; save() }
+    /** Същото изследване, вкарано втори път (от сайта и от снимка): същият човек, ±2 дни, същите стойности. */
+    fun findDup(pid: String, date: String, rs: List<Reading>, except: String? = null): LabTest? {
+        val d = runCatching { java.time.LocalDate.parse(date) }.getOrNull() ?: return null
+        val mine = rs.filter { it.text == null }.associateBy { it.markerId }
+        return tests.filter { it.profileId == pid && it.id != except }.firstOrNull { t ->
+            val td = runCatching { java.time.LocalDate.parse(t.date) }.getOrNull() ?: return@firstOrNull false
+            if (kotlin.math.abs(java.time.temporal.ChronoUnit.DAYS.between(d, td)) > 2) return@firstOrNull false
+            val both = t.readings.filter { it.text == null && mine.containsKey(it.markerId) }
+            if (both.size < 3 || both.size < minOf(mine.size, t.readings.size) / 2) return@firstOrNull false
+            val same = both.count { r -> val v = mine[r.markerId]!!.value; kotlin.math.abs(v - r.value) <= maxOf(1e-6, kotlin.math.abs(r.value) * 0.01) }
+            same >= both.size * 0.8
+        }
+    }
+
+    /** Слива: в [keep] се добавят показателите, които липсват, от [rs]. Връща колко са добавени. */
+    fun mergeInto(keep: LabTest, rs: List<Reading>): Int {
+        val add = rs.filter { r -> keep.readings.none { it.markerId == r.markerId } }
+        if (add.isNotEmpty()) updateTest(keep.copy(readings = keep.readings + add))
+        return add.size
+    }
+
+    /** Двойки двойни изследвания (по-новото добавено, по-старото). */
+    fun dupPairs(pid: String): List<Pair<LabTest, LabTest>> = tests.filter { it.profileId == pid }.sortedBy { it.added }.let { list ->
+        list.mapIndexedNotNull { i, t -> findDup(pid, t.date, t.readings, t.id)?.takeIf { o -> list.indexOf(o) < i }?.let { t to it } }
+    }
+
     fun deleteTest(id: String) { tests.removeAll { it.id == id }; slips.replaceAll { if (it.testId == id) it.copy(testId = null) else it }; save() }
     fun addSlip(s: Slip) {
         val old = slips.firstOrNull { it.id != s.id && it.lab == s.lab && it.user == s.user && it.profileId == s.profileId }
@@ -212,7 +251,36 @@ object Store {
         t.readings.filter { Markers.isCustom(it.markerId) }.map { Triple(Markers.nameOf(it.markerId), it.unit, t.lab) }
     }.distinctBy { it.first.lowercase() }
 
-    fun medsOf(pid: String) = meds.filter { it.profileId == pid }.sortedByDescending { it.start }
+    /** Лекарствата на човека: записаните тук + тези с напомняне за прием в аптечката (с дозата). */
+    fun medsOf(pid: String) = (meds.filter { it.profileId == pid } + aptMeds().filter { it.profileId == pid }
+        .filter { a -> meds.none { it.profileId == pid && it.end == null && it.name.equals(a.name, true) } })
+        .sortedByDescending { it.start }
+
+    private var aptCache: Pair<Long, List<Med>>? = null
+
+    /** Аптечката: лекарства с разписание. Общите се броят към първия профил (основния човек). */
+    fun aptMeds(): List<Med> {
+        if (!ready) return emptyList()
+        val f = File(file.parentFile, "aptechka.json")
+        if (!f.exists()) return emptyList()
+        val lm = f.lastModified()
+        aptCache?.let { if (it.first == lm) return it.second }
+        val db = runCatching { bg.anastasov.izsledvaniya.apt.dbOf(f.readText()) }.getOrNull() ?: return emptyList()
+        val main = profiles.firstOrNull()?.id ?: "me"
+        val list = db.meds.filter { it.plan != null }.map { m ->
+            val p = m.plan!!
+            val perDay = p.times.size
+            val days = Integer.bitCount(p.days and 127)
+            val dose = listOfNotNull(
+                m.strength.takeIf { it.isNotBlank() },
+                "${p.amount} ${m.form.unit} × $perDay на ден" + if (days in 1..6) " ($days дни седмично)" else ""
+            ).joinToString(" · ")
+            val start = java.time.Instant.ofEpochMilli(m.added).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
+            Med("apt:${m.id}", m.owner.ifEmpty { main }, m.name, dose, start, null)
+        }
+        aptCache = lm to list
+        return list
+    }
     fun saveMed(m: Med) { meds.removeAll { it.id == m.id }; meds += m; save() }
     fun deleteMed(id: String) { meds.removeAll { it.id == id }; save() }
     fun visitsOf(pid: String) = visits.filter { it.profileId == pid }.sortedByDescending { it.date }
@@ -245,6 +313,29 @@ object Store {
             java.io.File(ctx.filesDir, "visits/$id").deleteRecursively()
         }
         visits.removeAll { it.id == id }; save()
+    }
+
+    // ---- изтриване с „Върни“ ----
+    /** Маха изследването, но го пази, за да може да се върне. */
+    fun removeTest(id: String): (() -> Unit)? {
+        val t = tests.firstOrNull { it.id == id } ?: return null
+        val linked = slips.filter { it.testId == id }.map { it.id }
+        deleteTest(id)
+        return { tests += t; slips.replaceAll { if (it.id in linked) it.copy(testId = id) else it }; save() }
+    }
+
+    /** Маха прегледа от списъка; файловете се трият чак в [deleteVisit], ако не се върне. */
+    fun removeVisit(id: String): (() -> Unit)? {
+        val v = visits.firstOrNull { it.id == id } ?: return null
+        val r = v.reminderId?.let { rid -> reminders.firstOrNull { it.id == rid } }
+        visits.removeAll { it.id == id }; r?.let { reminders.remove(it) }; save()
+        return { visits += v; r?.let { reminders += it }; save() }
+    }
+
+    fun removeMed(id: String): (() -> Unit)? {
+        val m = meds.firstOrNull { it.id == id } ?: return null
+        deleteMed(id)
+        return { meds += m; save() }
     }
     fun feelOf(pid: String) = feel.filter { it.profileId == pid }.sortedBy { it.date }
     fun saveFeel(e: FeelEntry) { feel.removeAll { it.profileId == e.profileId && it.date == e.date }; feel += e; save() }
@@ -301,7 +392,7 @@ object Store {
                     t.keys().asSequence().associateWith { k -> t.getJSONObject(k).let { it.getDouble("v") to it.optBoolean("below", true) } }
                 } ?: emptyMap()
                 profiles += Profile(p.getString("id"), p.getString("name"), p.str("blood"), p.str("h"), p.str("w"), p.str("all"), p.str("cond"), p.str("meds"),
-                    p.optInt("rem", 12), fav, tg, p.str("sex"), p.str("by"), p.str("diet"))
+                    p.optInt("rem", 12), fav, tg, p.str("sex"), p.str("by"), p.str("diet"), p.str("born"))
             }
         }
         o.optJSONArray("tests")?.let { a ->
@@ -358,7 +449,7 @@ object Store {
         o.put("profiles", JSONArray().apply {
             profiles.forEach { p ->
                 put(JSONObject().put("id", p.id).put("name", p.name).put("blood", p.blood).put("h", p.height).put("w", p.weight)
-                    .put("all", p.allergies).put("sex", p.sex).put("by", p.birthYear).put("diet", p.diet).put("cond", p.conditions).put("meds", p.meds).put("rem", p.remindMonths)
+                    .put("all", p.allergies).put("sex", p.sex).put("by", p.birthYear).put("born", p.born).put("diet", p.diet).put("cond", p.conditions).put("meds", p.meds).put("rem", p.remindMonths)
                     .put("fav", JSONArray(p.favorites))
                     .put("tg", JSONObject().apply { p.targets.forEach { (k, v) -> put(k, JSONObject().put("v", v.first).put("below", v.second)) } }))
             }
