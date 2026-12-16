@@ -13,6 +13,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.YearMonth
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -39,10 +40,30 @@ fun EditScreen(start: Med, isNew: Boolean) {
                 }
                 Spacer(Modifier.height(12.dp))
             }
+            // Снимка: добави или смени (камера или галерия).
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            val scope = rememberCoroutineScope()
+            val shot = remember { java.io.File(java.io.File(ctx.cacheDir, "photo").apply { mkdirs() }, "edit.jpg") }
+            val shotUri = remember { androidx.core.content.FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", shot) }
+            fun usePhoto(uri: android.net.Uri) {
+                scope.launch {
+                    val path = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Scan.savePhoto(ctx, uri, System.currentTimeMillis()) }
+                    if (path.isNotEmpty()) { m = m.copy(photo = path); a.say("Снимката е добавена") } else a.say("Не успях да запазя снимката")
+                }
+            }
+            val camera = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.TakePicture()) { ok -> if (ok) usePhoto(shotUri) }
+            val gallery = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { u -> u?.let { usePhoto(it) } }
             if (m.photo.isNotEmpty()) {
                 Photo(m.photo, Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(22.dp)))
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(8.dp))
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Btn(if (m.photo.isEmpty()) "Снимай" else "Смени снимката", Modifier.weight(1f), Kind.SOFT, Ic.CAMERA, height = 42.dp) {
+                    runCatching { camera.launch(shotUri) }.onFailure { a.say("Няма камера") }
+                }
+                Btn("От галерията", Modifier.weight(1f), Kind.SOFT, height = 42.dp) { runCatching { gallery.launch("image/*") } }
+            }
+            Spacer(Modifier.height(14.dp))
             // Лекарство, добавка или хомеопатия.
             Segmented(MedKind.entries.map { it.title }, m.kind.ordinal, Modifier.fillMaxWidth()) { i -> m = m.copy(kind = MedKind.entries[i]) }
             Spacer(Modifier.height(14.dp))

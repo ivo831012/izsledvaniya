@@ -1,5 +1,7 @@
 package bg.anastasov.izsledvaniya.apt
 
+import androidx.compose.foundation.clickable
+
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -30,6 +32,7 @@ fun CabinetScreen() {
     val a = LocalApp.current
     val db = a.db
     var filter by remember { mutableStateOf("Всички") }
+    var showUsed by remember { mutableStateOf(false) }
     val owners = db.members.map { it.name }
     val cats = Categories.filter { c -> db.meds.any { it.cat == c } }
     val kinds = listOf(MedKind.SUPP to "Добавки", MedKind.HOMEO to "Хомеопатия").filter { (k, _) -> db.meds.any { it.kind == k } }
@@ -47,7 +50,7 @@ fun CabinetScreen() {
     val expired = db.meds.count { it.state(a.today) == Exp.EXPIRED }
     val soon = db.meds.count { it.state(a.today) == Exp.SOON }
 
-    if (db.meds.isEmpty()) { EmptyCabinet(); return }
+    if (db.meds.isEmpty() && db.used.isEmpty()) { EmptyCabinet(); return }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 170.dp)) {
         item {
@@ -80,6 +83,32 @@ fun CabinetScreen() {
             }
             items(list, key = { it.id }) { m ->
                 MedRow(m, Modifier.padding(horizontal = 16.dp, vertical = 4.dp).animateItem()) { a.open(Screen.Detail(m.id)) }
+            }
+        }
+        // Използвани: свършили и изхвърлени – с история, могат да се върнат или купят пак.
+        if (db.used.isNotEmpty()) {
+            item(key = "used-h") {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 6.dp).clickable { showUsed = !showUsed },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Label("Използвани · ${db.used.size}", C.mute, Modifier.weight(1f))
+                    T(if (showUsed) "Скрий" else "Покажи", 13.sp, C.primaryText, 700)
+                }
+            }
+            if (showUsed) items(db.used, key = { "u" + it.id }) { m ->
+                val d = java.time.Instant.ofEpochMilli(m.gone).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+                Card(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().animateItem(), radius = 18.dp,
+                    pad = PaddingValues(horizontal = 14.dp, vertical = 12.dp), onClick = { a.open(Screen.Detail(m.id)) }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Tile(C.mute, C.soft, tag = m.form.tag)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            T(m.name, 15.sp, C.mute, 700, maxLines = 1)
+                            T("${m.goneWhy.ifEmpty { "Използвано" }} · %d.%02d.%d".format(d.dayOfMonth, d.monthValue, d.year), 12.sp, C.mute, 600)
+                        }
+                    }
+                }
             }
         }
     }

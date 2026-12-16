@@ -44,4 +44,20 @@ class NewFeaturesTest {
         assertEquals(Interactions.Level.HIGH, hits[0].level)
         assertTrue(Interactions.check(listOf("Витамин D3", "Омега-3")).isEmpty())
     }
+
+    @Test
+    fun runOutAndPlanPeriod() {
+        val plan = bg.anastasov.izsledvaniya.apt.Plan(listOf(8 * 60, 20 * 60), 127, 1, "2026-01-10", "2026-01-20")
+        val m = bg.anastasov.izsledvaniya.apt.Med(1, "Тест", qty = 10, plan = plan)
+        assertEquals(5, bg.anastasov.izsledvaniya.data.RunOut.days(m))
+        assertTrue(plan.on(java.time.LocalDate.parse("2026-01-15")))
+        assertTrue(!plan.on(java.time.LocalDate.parse("2026-01-21")))
+        assertTrue(!plan.on(java.time.LocalDate.parse("2026-01-09")))
+    }
+
+    @Test
+    fun photoStrengthAndKind() {
+        assertEquals("2000 IU", bg.anastasov.izsledvaniya.apt.Scan.strength("ВИТАМИН D3 2000 IU 60 капсули"))
+        assertEquals(bg.anastasov.izsledvaniya.apt.MedKind.HOMEO, bg.anastasov.izsledvaniya.apt.Scan.kindOf("Arnica montana 9 CH гранули"))
+    }
 }

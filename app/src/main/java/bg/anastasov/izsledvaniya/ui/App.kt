@@ -71,6 +71,10 @@ sealed class Screen {
     object Feel : Screen()
     object Docs : Screen()
     object Growth : Screen()
+    object Doctor : Screen()
+    object NextTests : Screen()
+    object Habits : Screen()
+    object Triage : Screen()
     object Timeline : Screen()
     data class LabHistory(val slipId: String) : Screen()
     data class Visit(val id: String?) : Screen()
@@ -236,7 +240,7 @@ private fun Screen.depth(): Int = when (this) {
     Screen.Settings, is Screen.System, is Screen.Test, is Screen.Slip -> 1
     is Screen.Browser -> 2
     is Screen.Review -> 3
-    Screen.Summary, Screen.Search, is Screen.Profile, Screen.Vitals, Screen.Donations, Screen.Visits, Screen.Screening, Screen.Feel, Screen.Docs, Screen.Growth, Screen.Timeline, Screen.Meds, Screen.Calc, Screen.Panels -> 1
+    Screen.Summary, Screen.Search, is Screen.Profile, Screen.Vitals, Screen.Donations, Screen.Visits, Screen.Screening, Screen.Feel, Screen.Docs, Screen.Growth, Screen.Doctor, Screen.NextTests, Screen.Habits, Screen.Triage, Screen.Timeline, Screen.Meds, Screen.Calc, Screen.Panels -> 1
     is Screen.Panel, is Screen.Visit, is Screen.LabHistory -> 2
     is Screen.Marker, is Screen.Compare -> 2
 }
@@ -303,6 +307,10 @@ fun App() {
                 Screen.Feel -> FeelScreen()
                 Screen.Docs -> DocsScreen()
                 Screen.Growth -> GrowthScreen()
+                Screen.Doctor -> DoctorScreen()
+                Screen.NextTests -> NextTestsScreen()
+                Screen.Habits -> HabitsScreen()
+                Screen.Triage -> TriageScreen()
                 Screen.Timeline -> TimelineScreen()
                 is Screen.LabHistory -> LabHistoryScreen(s.slipId)
                 is Screen.Visit -> VisitScreen(s.id)

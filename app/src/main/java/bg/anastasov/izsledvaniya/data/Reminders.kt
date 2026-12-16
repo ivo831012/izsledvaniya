@@ -103,6 +103,19 @@ object Reminders {
                 Store.nudged[key] = month; changed = true
             }
         }
+        // Лекарство с напомняне, което свършва до 5 дни – веднъж за опаковка.
+        runCatching {
+            val db = bg.anastasov.izsledvaniya.apt.AptStore.load(ctx)
+            for (m in db.meds) {
+                val d = RunOut.days(m) ?: continue
+                if (d > 5) continue
+                val key = "out:${m.id}"
+                if (Store.nudged[key] == "${m.qty <= 0}") continue
+                notify(ctx, key.hashCode(), if (d <= 0) "${m.name} свърши" else "${m.name} свършва след $d ${if (d == 1) "ден" else "дни"}",
+                    "Купи нова опаковка или поискай рецепта. В аптечката натисни „Нова опаковка“, когато я имаш.")
+                Store.nudged[key] = "${m.qty <= 0}"; changed = true
+            }
+        }
         if (changed) Store.save()
     }
 }

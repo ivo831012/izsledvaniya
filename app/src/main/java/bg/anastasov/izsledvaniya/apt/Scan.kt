@@ -29,7 +29,9 @@ data class Found(
     val strength: String = "",
     val kind: MedKind? = null,
     val text: String = "",
-)
+) {
+    fun hasExp() = expY > 0 && expM in 1..12
+}
 
 object Scan {
     /** Сканира баркод с екрана на Google (без разрешение за камерата). */
@@ -39,6 +41,18 @@ object Scan {
             .build()
         GmsBarcodeScanning.getClient(ctx, opts).startScan().await().rawValue
     }.getOrNull()
+
+    /** Като [barcode], но казва и защо не е станало: null = отказ от потребителя, "err" = скенерът не работи. */
+    suspend fun barcodeOrError(ctx: Context): Pair<String?, Boolean> = try {
+        val opts = GmsBarcodeScannerOptions.Builder()
+            .setBarcodeFormats(Barcode.FORMAT_DATA_MATRIX, Barcode.FORMAT_EAN_13, Barcode.FORMAT_EAN_8, Barcode.FORMAT_CODE_128, Barcode.FORMAT_QR_CODE)
+            .enableAutoZoom()
+            .build()
+        GmsBarcodeScanning.getClient(ctx, opts).startScan().await().rawValue to false
+    } catch (e: Exception) {
+        // Отказ (назад) идва като CANCELED – тогава не е грешка.
+        null to !(e.message ?: "").contains("cancel", true)
+    }
 
     /** Разчита GS1 кода от опаковката: (01) GTIN, (17) срок ГГММДД. */
     fun gs1(raw: String): Found {
@@ -70,21 +84,48 @@ object Scan {
         return Found(gtin = gtin.trimStart('0').ifEmpty { gtin }, expY = y, expM = if (m in 1..12) m else 0, source = "баркод")
     }
 
-    /** Чете текста от снимката и предлага име и срок. */
+    /** Чете кутията: текст на кирилица и латиница, баркод/DataMatrix от самата снимка; предлага име, срок и сила. */
     suspend fun photo(ctx: Context, uri: Uri, id: Long): Found = withContext(Dispatchers.IO) {
         val saved = savePhoto(ctx, uri, id)
-        val text = runCatching {
+        val ml = runCatching {
             val img = InputImage.fromFilePath(ctx, uri)
             TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(img).await()
         }.getOrNull()
-        if (text == null) return@withContext Found(photo = saved, source = "снимка")
-        val lines = text.textBlocks.flatMap { it.lines }
-        val (y, m) = expiry(text.text)
-        val name = lines
-            .filter { l -> l.text.count { it.isLetter() } >= 4 && !Regex("(?i)exp|lot|годен|партида|mg|мг|ml|мл|\\d{2}/\\d{2}").containsMatchIn(l.text) }
-            .maxByOrNull { (it.boundingBox?.height() ?: 0) * 10 + it.text.length }
-            ?.text?.trim()?.let { pretty(it) } ?: ""
-        Found(name = name, expY = y, expM = m, photo = saved, source = "снимка", strength = strength(text.text), kind = kindOf(text.text), text = text.text)
+        val tess = runCatching { bg.anastasov.izsledvaniya.data.Reader.ocrPlain(ctx, uri) }.getOrDefault("")
+        val codes = runCatching { bg.anastasov.izsledvaniya.data.Reader.barcodes(ctx, uri) }.getOrDefault(emptyList())
+        val code = codes.map { gs1(it) }.firstOrNull { it.gtin.isNotEmpty() }
+        val all = tess + "\n" + (ml?.text ?: "")
+        val (y0, m0) = expiry(all)
+        val y = if (y0 > 0) y0 else code?.expY ?: 0
+        val m = if (y0 > 0) m0 else code?.expM ?: 0
+
+        val skip = Regex("(?i)exp|lot|годен|партида|mg|мг|ml|мл|таблетк|капсул|филмиран|перорал|опаковк|съдържа|tablet|capsul|film|\\d{2}/\\d{2}|www|http|рецепт|лекарствен продукт")
+        fun cyr(t: String) = t.count { it in 'а'..'я' || it in 'А'..'Я' }
+        // Кирилица (Tesseract): редовете с име – по-скоро с главни букви и в началото.
+        val tessName = tess.lines().map { it.trim() }.withIndex()
+            .filter { (_, l) -> l.count { it.isLetter() } >= 4 && !skip.containsMatchIn(l) && l.count { it.isLetter() } >= l.length * 0.6 }
+            .maxByOrNull { (i, l) ->
+                val letters = l.filter { it.isLetter() }
+                val caps = letters.count { it.isUpperCase() }.toDouble() / letters.length.coerceAtLeast(1)
+                letters.length.coerceAtMost(20) + (if (caps > 0.7) 12 else 0) - i * 0.8
+            }?.value ?: ""
+        // Латиница (ML Kit): най-едрият надпис.
+        val mlName = ml?.textBlocks?.flatMap { it.lines }
+            ?.filter { l -> l.text.count { it.isLetter() } >= 4 && !skip.containsMatchIn(l.text) }
+            ?.maxByOrNull { (it.boundingBox?.height() ?: 0) * 10 + it.text.length }?.text?.trim() ?: ""
+        var name = when {
+            cyr(tessName) >= 3 -> tessName
+            mlName.isNotEmpty() -> mlName
+            else -> tessName
+        }.let { pretty(it) }
+        // Ако справочникът познава нещо в текста, а името е празно – вземи неговото.
+        val probe = Med(0, all)
+        val base = MedInfo.local(ctx, probe)
+        if (name.isBlank() && base != null && base.id != "homeo") name = base.title
+        Found(
+            name = name, expY = y, expM = m, photo = saved, source = "снимка",
+            gtin = code?.gtin ?: "", strength = strength(all), kind = kindOf(all), text = all
+        )
     }
 
     /** Силата от кутията: „2000 IU“, „500 mg“, „C30“. */

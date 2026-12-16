@@ -47,13 +47,38 @@ class AppState(private val ctx: Context) {
         Notify.schedule(ctx)
     }
 
-    fun med(id: Long) = db.meds.firstOrNull { it.id == id }
+    fun med(id: Long) = db.meds.firstOrNull { it.id == id } ?: db.used.firstOrNull { it.id == id }
+
+    /** Свърши или е изхвърлено: отива в „Използвани“ с датата – не се трие. */
+    fun archive(id: Long, why: String) = change { d ->
+        val m = d.meds.firstOrNull { it.id == id } ?: return@change d
+        val today = java.time.LocalDate.now().toString()
+        // Приемът спира днес (историята остава за изследванията).
+        val plan = m.plan?.let { p -> if (p.to.isEmpty() || p.to > today) p.copy(to = today) else p }
+        d.copy(meds = d.meds.filter { it.id != id }, used = listOf(m.copy(gone = System.currentTimeMillis(), goneWhy = why, plan = plan)) + d.used)
+    }
+
+    /** Обратно в аптечката. */
+    fun restore(id: Long) = change { d ->
+        val m = d.used.firstOrNull { it.id == id } ?: return@change d
+        d.copy(used = d.used.filter { it.id != id }, meds = d.meds + m.copy(gone = 0, goneWhy = ""))
+    }
+
+    /** Нова опаковка от същото: ново id, без срок и брой; разписанието минава на новата. */
+    fun newPack(m: Med): Med = m.copy(
+        id = System.currentTimeMillis(), expY = 0, expM = 0, qty = -1, opened = 0, added = System.currentTimeMillis(),
+        gone = 0, goneWhy = "", plan = m.plan?.copy(to = "")
+    )
     fun member(id: String) = db.members.firstOrNull { it.id == id }
 
     fun saveMed(m: Med) {
+        if (m.gone > 0) { change { d -> d.copy(used = d.used.map { if (it.id == m.id) m else it }) }; return }
         change { d ->
             val known = if (m.gtin.isNotEmpty() && m.name.isNotBlank()) d.settings.known + (m.gtin to m.name) else d.settings.known
-            val list = if (d.meds.any { it.id == m.id }) d.meds.map { if (it.id == m.id) m else it } else d.meds + m
+            val isNew = d.meds.none { it.id == m.id }
+            // Нова опаковка с разписание: напомнянията минават на нея, старата спира да напомня.
+            val others = if (isNew && m.plan != null) d.meds.map { if (it.plan != null && it.name.equals(m.name, true)) it.copy(plan = null) else it } else d.meds
+            val list = if (!isNew) others.map { if (it.id == m.id) m else it } else others + m
             // нов срок → пак може да напомни
             d.copy(meds = list, settings = d.settings.copy(known = known, notified = d.settings.notified - m.id))
         }
@@ -63,9 +88,11 @@ class AppState(private val ctx: Context) {
     fun deleteMed(id: Long) {
         val m = med(id) ?: return
         val takes = db.takes.filter { it.med == id }
-        change { d -> d.copy(meds = d.meds.filter { it.id != id }, takes = d.takes.filter { it.med != id }) }
-        bg.anastasov.izsledvaniya.ui.Ui.deleted("${m.name} е махнато", {
-            change { d -> if (d.meds.any { it.id == id }) d else d.copy(meds = d.meds + m, takes = d.takes + takes) }
+        val wasUsed = db.used.any { it.id == id }
+        change { d -> d.copy(meds = d.meds.filter { it.id != id }, used = d.used.filter { it.id != id }, takes = d.takes.filter { it.med != id }) }
+        bg.anastasov.izsledvaniya.ui.Ui.deleted("${m.name} е изтрито", {
+            change { d -> if (d.meds.any { it.id == id } || d.used.any { it.id == id }) d
+                else if (wasUsed) d.copy(used = listOf(m) + d.used, takes = d.takes + takes) else d.copy(meds = d.meds + m, takes = d.takes + takes) }
         }) { m.photo.takeIf { it.isNotEmpty() }?.let { runCatching { java.io.File(it).delete() } } }
     }
 

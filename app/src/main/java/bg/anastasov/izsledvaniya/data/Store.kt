@@ -132,6 +132,9 @@ object Store {
     var backupLast by androidx.compose.runtime.mutableStateOf("")
     /** The last time the "time for a new test" notice went out, per person. */
     val nudged = HashMap<String, String>()
+    /** Навици и въпросите към лекаря: JSON по ключ ("hab:<pid>", "q:<visitId>"). */
+    val extra = androidx.compose.runtime.mutableStateMapOf<String, String>()
+    fun setExtra(k: String, v: String?) { if (v == null) extra.remove(k) else extra[k] = v; save() }
     val current = mutableStateOf("me")
 
     val labs = listOf("Цибалаб", "Рамус", "Неоклиник", "Синево", "Бодимед", "Друга")
@@ -267,7 +270,8 @@ object Store {
         aptCache?.let { if (it.first == lm) return it.second }
         val db = runCatching { bg.anastasov.izsledvaniya.apt.dbOf(f.readText()) }.getOrNull() ?: return emptyList()
         val main = profiles.firstOrNull()?.id ?: "me"
-        val list = db.meds.filter { it.plan != null }.map { m ->
+        val today = java.time.LocalDate.now().toString()
+        val list = (db.meds + db.used).filter { it.plan != null }.map { m ->
             val p = m.plan!!
             val perDay = p.times.size
             val days = Integer.bitCount(p.days and 127)
@@ -275,8 +279,10 @@ object Store {
                 m.strength.takeIf { it.isNotBlank() },
                 "${p.amount} ${m.form.unit} × $perDay на ден" + if (days in 1..6) " ($days дни седмично)" else ""
             ).joinToString(" · ")
-            val start = java.time.Instant.ofEpochMilli(m.added).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
-            Med("apt:${m.id}", m.owner.ifEmpty { main }, m.name, dose, start, null)
+            fun day(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
+            val start = p.from.ifEmpty { day(m.added) }
+            val end = p.to.takeIf { it.isNotEmpty() && it <= today } ?: if (m.gone > 0) day(m.gone) else null
+            Med("apt:${m.id}", m.owner.ifEmpty { main }, m.name, dose, start, end)
         }
         aptCache = lm to list
         return list
@@ -372,7 +378,7 @@ object Store {
     private fun JSONObject.str(k: String) = optString(k, "")
 
     private fun fromJson(o: JSONObject) {
-        profiles.clear(); tests.clear(); slips.clear(); reminders.clear(); nudged.clear(); meds.clear(); vitals.clear(); learned.clear(); donations.clear(); visits.clear(); feel.clear(); screenDone.clear()
+        profiles.clear(); tests.clear(); slips.clear(); reminders.clear(); nudged.clear(); extra.clear(); meds.clear(); vitals.clear(); learned.clear(); donations.clear(); visits.clear(); feel.clear(); screenDone.clear()
         backupDir = o.optString("bkdir"); backupLast = o.optString("bklast")
         o.optJSONObject("screen")?.let { n -> n.keys().forEach { screenDone[it] = n.getString(it) } }
         o.optJSONArray("feel")?.let { a ->
@@ -437,6 +443,7 @@ object Store {
             }
         }
         o.optJSONObject("nudged")?.let { n -> n.keys().forEach { nudged[it] = n.getString(it) } }
+        o.optJSONObject("extra")?.let { n -> n.keys().forEach { extra[it] = n.getString(it) } }
         current.value = o.optString("current", "me")
         if (profiles.isEmpty()) profiles += Profile("me", "Аз")
     }
@@ -487,6 +494,7 @@ object Store {
         o.put("glab", JSONArray(glabDone.toList()))
         o.put("learnedN", JSONObject().apply { learnedNames.forEach { (k, v) -> put(k, v) } })
         o.put("nudged", JSONObject().apply { nudged.forEach { (k, v) -> put(k, v) } })
+        o.put("extra", JSONObject().apply { extra.forEach { (k, v) -> put(k, v) } })
         return o
     }
 

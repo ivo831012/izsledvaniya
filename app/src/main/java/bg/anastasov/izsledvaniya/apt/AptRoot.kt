@@ -67,32 +67,53 @@ private fun Root(bottomBar: @Composable () -> Unit) {
     val scope = rememberCoroutineScope()
     val shotFile = remember { File(File(ctx.cacheDir, "photo").apply { mkdirs() }, "box.jpg") }
     val shotUri = remember { FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", shotFile) }
+    // Непознат баркод → търси в интернет (Open Food Facts) и запомня.
+    suspend fun online(f0: Found): Found {
+        var f = f0
+        if (f.gtin.isEmpty()) return f
+        a.db.settings.known[f.gtin]?.let { return f.copy(name = it) }
+        a.db.meds.firstOrNull { it.gtin == f.gtin }?.let { return f.copy(name = it.name) }
+        a.busy = "Търся баркода в интернет…"
+        val p = MedInfo.byBarcode(f.gtin)
+        a.busy = ""
+        if (p != null) {
+            f = f.copy(name = listOf(p.brand, p.name).filter { it.isNotBlank() }.distinct().joinToString(" "), kind = f.kind ?: MedKind.SUPP,
+                strength = f.strength.ifEmpty { Scan.strength(p.name + " " + p.quantity) })
+            MedInfo.keep(ctx, "gtin:" + f.gtin, Info(title = p.name, ingredients = p.ingredients, sources = listOf("Open Food Facts" to p.url)))
+        }
+        return f
+    }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         if (!ok) return@rememberLauncherForActivityResult
         val id = System.currentTimeMillis()
         a.busy = "Чета кутията…"
         scope.launch {
-            val f = Scan.photo(ctx, shotUri, id)
+            var f = Scan.photo(ctx, shotUri, id)
             a.busy = ""
+            if (f.gtin.isNotEmpty() && f.name.isBlank()) f = online(f)
+            a.say(when {
+                f.name.isNotBlank() && f.hasExp() -> "Разпознах името и срока"
+                f.name.isNotBlank() -> "Разпознах името – срокът не се чете, въведи го"
+                f.hasExp() -> "Разпознах срока – напиши името"
+                else -> "Не успях да прочета кутията – снимай по-отблизо, на светло"
+            })
             a.open(Screen.Edit(draft(a, id, f, ctx), true))
         }
     }
     fun scanBarcode() {
         scope.launch {
-            val raw = Scan.barcode(ctx) ?: return@launch
-            var f = Scan.gs1(raw)
-            // Непознат баркод на добавка → търси в Open Food Facts.
-            if (f.gtin.isNotEmpty() && a.db.settings.known[f.gtin] == null && a.db.meds.none { it.gtin == f.gtin }) {
-                a.busy = "Търся по баркода…"
-                val p = MedInfo.byBarcode(f.gtin)
-                a.busy = ""
-                if (p != null) {
-                    f = f.copy(name = listOf(p.brand, p.name).filter { it.isNotBlank() }.distinct().joinToString(" "), kind = MedKind.SUPP,
-                        strength = Scan.strength(p.name + " " + p.quantity))
-                    MedInfo.keep(ctx, "gtin:" + f.gtin, Info(title = p.name, ingredients = p.ingredients, sources = listOf("Open Food Facts" to p.url)))
-                    a.say("Намерих: ${f.name}")
-                } else if (f.name.isEmpty()) a.say("Не намерих баркода в интернет – напиши името")
+            val (raw, err) = Scan.barcodeOrError(ctx)
+            if (raw == null) {
+                if (err) {
+                    a.say("Скенерът на Google още не е готов – снимай кутията, ще прочета баркода от снимката")
+                    runCatching { camera.launch(shotUri) }
+                }
+                return@launch
             }
+            var f = Scan.gs1(raw)
+            if (f.gtin.isEmpty()) { a.say("Това не е баркод на лекарство – опитай другия код или снимай кутията"); return@launch }
+            f = online(f)
+            if (f.name.isBlank()) a.say("Не намерих този баркод – напиши името веднъж и ще го помня")
             a.open(Screen.Edit(draft(a, System.currentTimeMillis(), f, ctx), true))
         }
     }

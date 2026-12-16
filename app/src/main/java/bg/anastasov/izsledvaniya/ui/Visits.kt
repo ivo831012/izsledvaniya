@@ -271,6 +271,7 @@ fun VisitScreen(id: String?) {
                 }
                 Field("Къде (болница, кабинет)", place, { place = it })
                 NoteField("Повод", reason, { reason = it }, "защо отиде: болка, контрол, профилактика…")
+                VisitQuestions(vid, pid, spec)
                 Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.weight(1f)) { NoteField("Какво каза лекарят", notes, { notes = it }, "диагноза, заключение, назначено лечение, изследвания за правене") }
                     VoiceButton { t -> notes = (notes + (if (notes.isBlank()) "" else "\n") + t).trim() }

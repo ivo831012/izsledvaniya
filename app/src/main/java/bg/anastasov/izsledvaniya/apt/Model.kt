@@ -32,8 +32,15 @@ enum class MedKind(val title: String) {
 val Categories = listOf("Болка и температура", "Простуда", "Алергия", "Стомах", "Сърце и кръвно", "Кожа и рани", "Витамини", "Деца", "Друго")
 
 /** Напомняне за прием: часове (минути от полунощ), дни (бит 0 = понеделник) и колко наведнъж. */
-data class Plan(val times: List<Int>, val days: Int = 127, val amount: Int = 1) {
-    fun on(d: LocalDate) = days and (1 shl (d.dayOfWeek.value - 1)) != 0
+/** Разписание: часове (минути от полунощ), дни от седмицата, по колко; [from]–[to] = периодът на прием (ISO, празно = без граница). */
+data class Plan(val times: List<Int>, val days: Int = 127, val amount: Int = 1, val from: String = "", val to: String = "") {
+    fun on(d: LocalDate): Boolean {
+        if (days and (1 shl (d.dayOfWeek.value - 1)) == 0) return false
+        val s = d.toString()
+        if (from.isNotEmpty() && s < from) return false
+        if (to.isNotEmpty() && s > to) return false
+        return true
+    }
 }
 
 data class Med(
@@ -55,6 +62,9 @@ data class Med(
     val kind: MedKind = MedKind.MED,
     /** Сила на една таблетка/капсула: „2000 IU“, „500 мг“, „C30“. */
     val strength: String = "",
+    /** Кога е свършило/изхвърлено (мс) и защо – тогава стои в „Използвани“. */
+    val gone: Long = 0,
+    val goneWhy: String = "",
 ) {
     val hasExp get() = expY > 0 && expM in 1..12
     fun expEnd(): LocalDate? = if (hasExp) YearMonth.of(expY, expM).atEndOfMonth() else null
@@ -101,7 +111,10 @@ data class Settings(
 )
 
 data class Db(
+    /** Лекарствата в аптечката сега. */
     val meds: List<Med> = emptyList(),
+    /** Използвани: свършили или изхвърлени – с историята им. */
+    val used: List<Med> = emptyList(),
     val members: List<Member> = emptyList(),
     val takes: List<Take> = emptyList(),
     val settings: Settings = Settings(),
@@ -114,8 +127,8 @@ private fun JSONObject.s(k: String) = optString(k, "")
 fun Med.json() = JSONObject().apply {
     put("id", id); put("name", name); put("form", form.name); put("qty", qty); put("expY", expY); put("expM", expM)
     put("owner", owner); put("cat", cat); put("note", note); put("opened", opened); put("gtin", gtin); put("photo", photo); put("added", added)
-    plan?.let { p -> put("plan", JSONObject().put("times", JSONArray(p.times)).put("days", p.days).put("amount", p.amount)) }
-    put("kind", kind.name); put("str", strength)
+    plan?.let { p -> put("plan", JSONObject().put("times", JSONArray(p.times)).put("days", p.days).put("amount", p.amount).put("from", p.from).put("to", p.to)) }
+    put("kind", kind.name); put("str", strength); put("gone", gone); put("why", goneWhy)
 }
 
 fun medOf(o: JSONObject) = Med(
@@ -123,10 +136,11 @@ fun medOf(o: JSONObject) = Med(
     ownerOf(o), o.s("cat"), o.s("note"), o.optLong("opened"), o.s("gtin"), o.s("photo"), o.optLong("added"),
     o.optJSONObject("plan")?.let { p ->
         val t = p.optJSONArray("times") ?: JSONArray()
-        Plan((0 until t.length()).map { t.getInt(it) }, p.optInt("days", 127), p.optInt("amount", 1))
+        Plan((0 until t.length()).map { t.getInt(it) }, p.optInt("days", 127), p.optInt("amount", 1), p.optString("from"), p.optString("to"))
     },
     MedKind.of(o.s("kind")).let { k -> if (k == MedKind.MED && o.s("kind").isEmpty() && o.s("cat") == "Витамини") MedKind.SUPP else k },
     o.s("str"),
+    o.optLong("gone"), o.s("why"),
 )
 
 fun Member.json() = JSONObject().apply {
@@ -141,6 +155,7 @@ fun memberOf(o: JSONObject) = Member(
 
 fun Db.json(): String = JSONObject().apply {
     put("meds", JSONArray().apply { meds.forEach { put(it.json()) } })
+    put("used", JSONArray().apply { used.forEach { put(it.json()) } })
     put("members", JSONArray().apply { members.forEach { put(it.json()) } })
     put("takes", JSONArray().apply { takes.forEach { put(JSONObject().put("m", it.med).put("s", it.slot).put("a", it.at).put("k", it.skipped)) } })
     put("settings", JSONObject().apply {
@@ -155,6 +170,7 @@ fun dbOf(text: String): Db {
     val o = JSONObject(text)
     fun arr(k: String) = o.optJSONArray(k) ?: JSONArray()
     val meds = arr("meds").let { a -> (0 until a.length()).mapNotNull { runCatching { medOf(a.getJSONObject(it)) }.getOrNull() } }
+    val used = arr("used").let { a -> (0 until a.length()).mapNotNull { runCatching { medOf(a.getJSONObject(it)) }.getOrNull() } }
     val members = arr("members").let { a -> (0 until a.length()).mapNotNull { runCatching { memberOf(a.getJSONObject(it)) }.getOrNull() } }
     val takes = arr("takes").let { a ->
         (0 until a.length()).mapNotNull { i ->
@@ -167,7 +183,7 @@ fun dbOf(text: String): Db {
     val known = HashMap<String, String>()
     so.optJSONObject("known")?.let { n -> n.keys().forEach { k -> known[k] = n.optString(k) } }
     return Db(
-        meds, members, takes,
+        meds, used, members, takes,
         Settings(so.optInt("theme"), so.optBoolean("expiryAlerts", true), so.optInt("alertHour", 10), notified, known, so.optBoolean("askedNotif"))
     )
 }

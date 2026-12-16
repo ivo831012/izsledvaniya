@@ -22,6 +22,9 @@ fun PlanScreen(id: Long) {
     var days by remember { mutableIntStateOf(m.plan?.days ?: 127) }
     var amount by remember { mutableIntStateOf(m.plan?.amount ?: 1) }
     var newTime by remember { mutableIntStateOf(20 * 60) }
+    // Период на прием: от коя дата (по подразбиране днес) и до коя (празно = постоянно).
+    var from by remember { mutableStateOf(m.plan?.from?.takeIf { it.isNotEmpty() } ?: java.time.LocalDate.now().toString()) }
+    var to by remember { mutableStateOf(m.plan?.to ?: "") }
 
     Column(Modifier.fillMaxSize().background(C.bg)) {
         Row(Modifier.statusBarsPadding().padding(16.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -82,6 +85,22 @@ fun PlanScreen(id: Long) {
             }
 
             Spacer(Modifier.height(22.dp))
+            Label("Приемам от")
+            Spacer(Modifier.height(10.dp))
+            DateStep(from) { from = it }
+            Spacer(Modifier.height(16.dp))
+            Label("До")
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Chip("Постоянно", to.isEmpty()) { to = "" }
+                listOf(7 to "7 дни", 14 to "2 седм.", 30 to "1 мес.", 90 to "3 мес.").forEach { (n, t) ->
+                    val end = java.time.LocalDate.parse(from).plusDays(n - 1L).toString()
+                    Chip(t, to == end) { to = end }
+                }
+            }
+            if (to.isNotEmpty()) { Spacer(Modifier.height(10.dp)); DateStep(to) { to = if (it < from) from else it } }
+
+            Spacer(Modifier.height(22.dp))
             Label("По колко наведнъж")
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -101,9 +120,21 @@ fun PlanScreen(id: Long) {
         Box(Modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp)) {
             Jelly("Запази", Modifier.fillMaxWidth(), Ic.CHECK) {
                 if (times.isEmpty() || days == 0) { a.say("Избери поне един час и един ден"); return@Jelly }
-                a.saveMed(m.copy(plan = Plan(times.sorted(), days, amount)))
+                a.saveMed(m.copy(plan = Plan(times.sorted(), days, amount, from, to)))
                 a.back(); a.say("Ще напомням в ${times.sorted().joinToString(", ") { Slots.hm(it) }}")
             }
         }
+    }
+}
+
+
+/** Дата със стрелки: ден ± и месец ±. */
+@Composable
+private fun DateStep(iso: String, onChange: (String) -> Unit) {
+    val d = runCatching { java.time.LocalDate.parse(iso) }.getOrDefault(java.time.LocalDate.now())
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Stepper("%02d".format(d.dayOfMonth), { onChange(d.minusDays(1).toString()) }, { onChange(d.plusDays(1).toString()) }, wide = 36.dp)
+        Stepper("%02d".format(d.monthValue), { onChange(d.minusMonths(1).toString()) }, { onChange(d.plusMonths(1).toString()) }, wide = 36.dp)
+        Stepper("${d.year}", { onChange(d.minusYears(1).toString()) }, { onChange(d.plusYears(1).toString()) }, wide = 52.dp)
     }
 }

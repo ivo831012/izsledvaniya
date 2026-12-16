@@ -11,6 +11,7 @@ import androidx.compose.animation.animateContentSize
 import bg.anastasov.izsledvaniya.data.Interactions
 import bg.anastasov.izsledvaniya.data.Markers
 import bg.anastasov.izsledvaniya.data.MedWatch
+import bg.anastasov.izsledvaniya.data.RunOut
 import bg.anastasov.izsledvaniya.data.Store as MainStore
 
 import android.graphics.BitmapFactory
@@ -74,7 +75,10 @@ fun DetailScreen(id: Long) {
             }
             Column(Modifier.padding(horizontal = 20.dp)) {
                 Spacer(Modifier.height(18.dp))
-                Badge(if (e == Exp.OK) "Наред · още ${Logic.leftText(m, a.today)}" else if (e == Exp.SOON) "Изтича след ${Logic.leftText(m, a.today)}" else e.title, fg, bg)
+                if (m.gone > 0) {
+                    val d = java.time.Instant.ofEpochMilli(m.gone).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+                    Badge("${m.goneWhy.ifEmpty { "Използвано" }} · %d.%02d.%d".format(d.dayOfMonth, d.monthValue, d.year), C.mute, C.soft)
+                } else Badge(if (e == Exp.OK) "Наред · още ${Logic.leftText(m, a.today)}" else if (e == Exp.SOON) "Изтича след ${Logic.leftText(m, a.today)}" else e.title, fg, bg)
                 Spacer(Modifier.height(10.dp))
                 T(m.name, 26.sp, C.ink, 800, lineHeight = 32.sp)
                 T(listOf(m.kind.title, m.strength, m.form.title, Logic.qtyText(m)).filter { it.isNotEmpty() }.joinToString(" · "), 15.sp, C.mute, 600)
@@ -133,6 +137,12 @@ fun DetailScreen(id: Long) {
                             } else {
                                 T(p.times.sorted().joinToString("  ·  ") { Slots.hm(it) }, 15.sp, C.ink, 700)
                                 T("${p.amount} ${m.form.unit} · ${daysText(p.days)}", 12.sp, C.mute, 600)
+                                RunOut.days(m)?.let { d ->
+                                    T(if (d <= 0) "Свърши – време е за нова опаковка" else "Стига за около $d ${if (d == 1) "ден" else "дни"}", 12.sp, if (d <= 5) C.danger else C.mute, 700)
+                                }
+                                fun dmy(iso: String) = iso.split("-").reversed().joinToString(".")
+                                if (p.from.isNotEmpty() || p.to.isNotEmpty())
+                                    T((if (p.from.isNotEmpty()) "от ${dmy(p.from)}" else "") + (if (p.to.isNotEmpty()) " до ${dmy(p.to)}" else " · постоянно"), 12.sp, C.primaryText, 700)
                             }
                         }
                         Ico(Ic.CHEV, C.mute, 18.dp)
@@ -174,18 +184,33 @@ fun DetailScreen(id: Long) {
                 }
 
                 Spacer(Modifier.height(12.dp))
-                Btn("Изхвърлих го", Modifier.fillMaxWidth(), Kind.DANGER, Ic.TRASH) { confirm = true }
+                // Нова опаковка от същото – със свой срок и брой.
+                Btn("Нова опаковка", Modifier.fillMaxWidth(), Kind.PRIMARY, Ic.PLUS) {
+                    val n = a.newPack(m)
+                    a.open(Screen.Edit(n, true))
+                }
+                Spacer(Modifier.height(10.dp))
+                if (m.gone == 0L) {
+                    Btn("Свърши / изхвърлих го", Modifier.fillMaxWidth(), Kind.SOFT, Ic.CHECK) { confirm = true }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Btn("Върни в аптечката", Modifier.weight(1f), Kind.SOFT) { a.restore(m.id); a.say("${m.name} е пак в аптечката") }
+                        Btn("Изтрий", Modifier.weight(1f), Kind.DANGER, Ic.TRASH) { a.back(); a.deleteMed(m.id) }
+                    }
+                }
             }
         }
         Sheet(confirm, { confirm = false }) {
-            T("Да махна ли ${m.name}?", 20.sp, C.ink, 800)
+            T(m.name, 20.sp, C.ink, 800)
             Spacer(Modifier.height(6.dp))
-            T("Ще изчезне от аптечката заедно с напомнянията за него.", 15.sp, C.mute, 500)
+            T("Отива в „Използвани“ – не се трие. Напомнянията спират от днес, а историята на приема остава за изследванията.", 15.sp, C.mute, 500)
             Spacer(Modifier.height(20.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Btn("Остави", Modifier.weight(1f), Kind.SOFT) { confirm = false }
-                Btn("Махни", Modifier.weight(1f), Kind.PRIMARY) { confirm = false; a.back(); a.deleteMed(m.id) }
+                Btn("Свърши", Modifier.weight(1f), Kind.PRIMARY) { confirm = false; a.archive(m.id, "Свърши"); a.back(); a.say("${m.name} е в „Използвани“") }
+                Btn("Изхвърлих го", Modifier.weight(1f), Kind.SOFT) { confirm = false; a.archive(m.id, "Изхвърлено"); a.back(); a.say("${m.name} е в „Използвани“") }
             }
+            Spacer(Modifier.height(10.dp))
+            Btn("Остави го", Modifier.fillMaxWidth(), Kind.GHOST, height = 40.dp) { confirm = false }
         }
     }
 }

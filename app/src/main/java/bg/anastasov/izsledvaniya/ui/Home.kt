@@ -124,6 +124,7 @@ fun HomeScreen() {
                 EmptyHome()
             } else {
                 SearchBar(Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp))
+                DoctorCard(pid, Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp))
                 SummaryCard(pid, Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp))
                 DriftCard(pid, Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp))
                 Favorites(pid)

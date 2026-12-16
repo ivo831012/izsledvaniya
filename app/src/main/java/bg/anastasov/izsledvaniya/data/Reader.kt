@@ -69,6 +69,31 @@ object Reader {
         }
     }.getOrDefault(0)
 
+    /** Един бърз прочит (кирилица + латиница) – за кутии на лекарства, по редове. */
+    suspend fun ocrPlain(ctx: Context, uri: Uri): String = withContext(Dispatchers.Default) {
+        val bmp = loadBitmap(ctx, uri, 1800) ?: return@withContext ""
+        val api = TessBaseAPI()
+        try {
+            if (!api.init(tessDir(ctx).absolutePath, "bul+eng")) return@withContext ""
+            api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_AUTO)
+            api.setImage(bmp); api.getUTF8Text().orEmpty()
+        } catch (e: Exception) { "" } finally { api.recycle() }
+    }
+
+    /** Баркод или DataMatrix от снимката (без мрежа). */
+    suspend fun barcodes(ctx: Context, uri: Uri): List<String> {
+        val bmp = withContext(Dispatchers.Default) { loadBitmap(ctx, uri, 2000) } ?: return emptyList()
+        val scanner = BarcodeScanning.getClient(BarcodeScannerOptions.Builder().setBarcodeFormats(
+            Barcode.FORMAT_EAN_13, Barcode.FORMAT_EAN_8, Barcode.FORMAT_DATA_MATRIX, Barcode.FORMAT_UPC_A, Barcode.FORMAT_CODE_128).build())
+        return try {
+            suspendCancellableCoroutine { cont ->
+                scanner.process(InputImage.fromBitmap(bmp, 0))
+                    .addOnSuccessListener { l -> cont.resume(l.mapNotNull { it.rawValue }) }
+                    .addOnFailureListener { cont.resume(emptyList()) }
+            }
+        } catch (e: Exception) { emptyList() } finally { scanner.close() }
+    }
+
     suspend fun ocr(ctx: Context, uri: Uri): String = withContext(Dispatchers.Default) {
         val bmp = loadBitmap(ctx, uri) ?: return@withContext ""
         val api = TessBaseAPI()

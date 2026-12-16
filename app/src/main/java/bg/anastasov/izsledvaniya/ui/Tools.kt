@@ -72,6 +72,7 @@ import bg.anastasov.izsledvaniya.data.Med
 import bg.anastasov.izsledvaniya.data.Panels
 import bg.anastasov.izsledvaniya.data.Store
 import bg.anastasov.izsledvaniya.data.Growth
+import bg.anastasov.izsledvaniya.data.HabitsStore
 import bg.anastasov.izsledvaniya.data.Vital
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -247,12 +248,18 @@ fun ToolsGrid(pid: String, modifier: Modifier = Modifier) {
             val docs = Store.visitsOf(pid).sumOf { it.files.size }
             ToolTile(Ico.FILE, "Документи", if (docs == 0) "Епикризи, направления, рецепти" else "$docs файла · търсене", Modifier.weight(1f).appear(5)) { Ui.go(Screen.Docs) }
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ToolTile(Ico.STETH, "Личният ти лекар", "Какво е важно сега, рискове", Modifier.weight(1f).appear(6)) { Ui.go(Screen.Doctor) }
+            ToolTile(Ico.SHIELD, "Какво да правя при…", "Кога вкъщи, кога 112", Modifier.weight(1f).appear(7)) { Ui.go(Screen.Triage) }
+        }
         // Растеж – за деца (и когато възрастта още не е въведена).
         val pa = Store.profile(pid).ageAt(LocalDate.now())
-        if (pa == null || pa < Growth.MAX_AGE) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            val last = Store.vitalsOf(pid, "height").lastOrNull()
-            ToolTile(Ico.UP, "Растеж", last?.let { "${fmt(it.a)} см · ${dateBg(it.time.take(10))}" } ?: "Ръст и тегло на детето", Modifier.weight(1f).appear(6)) { Ui.go(Screen.Growth) }
-            Spacer(Modifier.weight(1f))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ToolTile(Ico.SMILE, "Навици", HabitsStore.of(pid)?.date?.let { "Последно ${dateBg(it)}" } ?: "Веднъж месечно", Modifier.weight(1f).appear(8)) { Ui.go(Screen.Habits) }
+            if (pa == null || pa < Growth.MAX_AGE) {
+                val last = Store.vitalsOf(pid, "height").lastOrNull()
+                ToolTile(Ico.UP, "Растеж", last?.let { "${fmt(it.a)} см · ${dateBg(it.time.take(10))}" } ?: "Ръст и тегло на детето", Modifier.weight(1f).appear(9)) { Ui.go(Screen.Growth) }
+            } else ToolTile(Ico.LIST, "Следващото изследване", "Какво да поискаш", Modifier.weight(1f).appear(9)) { Ui.go(Screen.NextTests) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             ToolTile(Ico.CALC, "Калкулатори", "HOMA, eGFR, единици…", Modifier.weight(1f).appear(2)) { Ui.go(Screen.Calc) }
@@ -555,7 +562,7 @@ fun MedsScreen() {
                     Column(Modifier.weight(1f).padding(start = 6.dp)) {
                         T(m.name, 16.sp, 700, C.ink, maxLines = 1)
                         if (m.dose.isNotBlank()) T(m.dose, 13.sp, 500, C.ink, maxLines = 2)
-                        T(if (fromApt) "от аптечката · напомняне за прием" else "от ${dateBg(m.start)} · " + (m.end?.let { "до ${dateBg(it)}" } ?: "още го взимаш"), 12.sp, 500, if (fromApt) C.blueText else C.muted)
+                        T((if (fromApt) "от аптечката · " else "") + "от ${dateBg(m.start)} · " + (m.end?.let { "до ${dateBg(it)}" } ?: "още го взимаш"), 12.sp, 500, if (fromApt) C.blueText else C.muted)
                     }
                     if (fromApt) Box(Modifier.height(36.dp).clip(CircleShape).border(2.dp, C.ink, CircleShape).tap {
                         bg.anastasov.izsledvaniya.apt.Apt.want = "cabinet"; Ui.tab(Screen.Apteka)
