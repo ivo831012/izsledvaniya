@@ -315,7 +315,7 @@ fun LineChart(
         }
         // Medicine periods: a faint column over the chart and a labelled band underneath.
         lanes.forEachIndexed { k, m ->
-            val col = medColors[k % medColors.size]
+            val col = medColor(m.name)
             val xs = xOfDay(day(m.start)!!).coerceIn(0f, size.width)
             val xe = xOfDay(m.end?.let { day(it) } ?: today).coerceIn(0f, size.width)
             drawRect(col.copy(alpha = 0.07f), Offset(xs, top), Size((xe - xs).coerceAtLeast(2f), bottom - top))

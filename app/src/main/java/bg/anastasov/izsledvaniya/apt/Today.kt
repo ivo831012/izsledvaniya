@@ -40,7 +40,10 @@ fun TodayScreen() {
         Header(bottom = 64.dp) {
             AptTabs()
             T(dateTitle(a.today), 13.sp, C.mute, 600)
-            T("Лекарства днес", 22.sp, C.onHeader, 800)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                T("Лекарства днес", 22.sp, C.onHeader, 800, Modifier.weight(1f))
+                Btn("Календар", kind = Kind.SOFT, icon = Ic.CAL, height = 38.dp) { bg.anastasov.izsledvaniya.ui.Ui.go(bg.anastasov.izsledvaniya.ui.Screen.MedCal) }
+            }
         }
         Column(Modifier.padding(horizontal = 16.dp).offset(y = (-44).dp)) {
             Card(Modifier.fillMaxWidth(), float = true) {

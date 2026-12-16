@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
@@ -85,21 +86,17 @@ fun PlanScreen(id: Long) {
             }
 
             Spacer(Modifier.height(22.dp))
-            Label("Приемам от")
+            Label("Период на прием")
             Spacer(Modifier.height(10.dp))
-            DateStep(from) { from = it }
-            Spacer(Modifier.height(16.dp))
-            Label("До")
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                 Chip("Постоянно", to.isEmpty()) { to = "" }
                 listOf(7 to "7 дни", 14 to "2 седм.", 30 to "1 мес.", 90 to "3 мес.").forEach { (n, t) ->
                     val end = java.time.LocalDate.parse(from).plusDays(n - 1L).toString()
                     Chip(t, to == end) { to = end }
                 }
             }
-            if (to.isNotEmpty()) { Spacer(Modifier.height(10.dp)); DateStep(to) { to = if (it < from) from else it } }
-
+            Spacer(Modifier.height(12.dp))
+            RangeCalendar(from, to) { f, t -> from = f; to = t }
             Spacer(Modifier.height(22.dp))
             Label("По колко наведнъж")
             Spacer(Modifier.height(10.dp))
@@ -124,17 +121,5 @@ fun PlanScreen(id: Long) {
                 a.back(); a.say("Ще напомням в ${times.sorted().joinToString(", ") { Slots.hm(it) }}")
             }
         }
-    }
-}
-
-
-/** Дата със стрелки: ден ± и месец ±. */
-@Composable
-private fun DateStep(iso: String, onChange: (String) -> Unit) {
-    val d = runCatching { java.time.LocalDate.parse(iso) }.getOrDefault(java.time.LocalDate.now())
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Stepper("%02d".format(d.dayOfMonth), { onChange(d.minusDays(1).toString()) }, { onChange(d.plusDays(1).toString()) }, wide = 36.dp)
-        Stepper("%02d".format(d.monthValue), { onChange(d.minusMonths(1).toString()) }, { onChange(d.plusMonths(1).toString()) }, wide = 36.dp)
-        Stepper("${d.year}", { onChange(d.minusYears(1).toString()) }, { onChange(d.plusYears(1).toString()) }, wide = 52.dp)
     }
 }

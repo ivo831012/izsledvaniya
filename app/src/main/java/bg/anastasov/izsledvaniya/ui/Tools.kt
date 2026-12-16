@@ -255,11 +255,15 @@ fun ToolsGrid(pid: String, modifier: Modifier = Modifier) {
         // Растеж – за деца (и когато възрастта още не е въведена).
         val pa = Store.profile(pid).ageAt(LocalDate.now())
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ToolTile(Ico.PILL, "Календар на приема", "Какво кога си пил", Modifier.weight(1f).appear(8)) { Ui.go(Screen.MedCal) }
             ToolTile(Ico.SMILE, "Навици", HabitsStore.of(pid)?.date?.let { "Последно ${dateBg(it)}" } ?: "Веднъж месечно", Modifier.weight(1f).appear(8)) { Ui.go(Screen.Habits) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (pa == null || pa < Growth.MAX_AGE) {
                 val last = Store.vitalsOf(pid, "height").lastOrNull()
                 ToolTile(Ico.UP, "Растеж", last?.let { "${fmt(it.a)} см · ${dateBg(it.time.take(10))}" } ?: "Ръст и тегло на детето", Modifier.weight(1f).appear(9)) { Ui.go(Screen.Growth) }
-            } else ToolTile(Ico.LIST, "Следващото изследване", "Какво да поискаш", Modifier.weight(1f).appear(9)) { Ui.go(Screen.NextTests) }
+            }
+            ToolTile(Ico.LIST, "Следващото изследване", "Какво да поискаш", Modifier.weight(1f).appear(9)) { Ui.go(Screen.NextTests) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             ToolTile(Ico.CALC, "Калкулатори", "HOMA, eGFR, единици…", Modifier.weight(1f).appear(2)) { Ui.go(Screen.Calc) }
@@ -527,7 +531,9 @@ fun MedsScreen() {
     var start by remember { mutableStateOf(dateBg(LocalDate.now().toString())) }
     var end by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
-        ScreenTop("Лекарства", "И добавки — виждат се като ленти под графиките", Ico.PILL)
+        ScreenTop("Лекарства", "И добавки — виждат се като ленти под графиките", Ico.PILL, action = {
+            RoundButton(Ico.LIST, "Календар", { Ui.go(Screen.MedCal) })
+        })
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             // Какво не върви заедно сред лекарствата, които взимаш сега.
             val clashes = bg.anastasov.izsledvaniya.data.Interactions.check(meds.filter { it.end == null }.map { it.name })
