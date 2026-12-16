@@ -1,5 +1,10 @@
 package bg.anastasov.izsledvaniya.apt
 
+import bg.anastasov.izsledvaniya.data.Interactions
+import bg.anastasov.izsledvaniya.data.Markers
+import bg.anastasov.izsledvaniya.data.MedWatch
+import bg.anastasov.izsledvaniya.data.Store as MainStore
+
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -36,6 +41,17 @@ fun DetailScreen(id: Long) {
     val (fg, bg) = stateColors(e)
     var confirm by remember { mutableStateOf(false) }
     val allergic = Logic.allergic(db, m.name)
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val main = MainStore
+    // За кого гледаме: собственика, а за общите – текущия профил.
+    val pid = m.owner.ifEmpty { main.current.value }
+    // Какво се взима: лекарствата с напомняне в аптечката (за човека или общи) и „Лекарства“ от Инструменти.
+    val taking = remember(db, pid) {
+        (db.meds.filter { it.id != m.id && it.plan != null && (it.owner.isEmpty() || it.owner == pid) }.map { it.name } +
+            main.medsOf(pid).filter { it.end == null }.map { it.name }).distinctBy { it.lowercase() }
+    }
+    val clashes = remember(m.name, taking) { Interactions.with(m.name, taking) }
+    val watch = remember(m.name) { MedWatch.of(m.name) }
 
     Box(Modifier.fillMaxSize().background(C.bg)) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
@@ -62,6 +78,12 @@ fun DetailScreen(id: Long) {
                 if (e == Exp.EXPIRED) {
                     Spacer(Modifier.height(14.dp))
                     Warn("Срокът е изтекъл. Не го пий – занеси го в аптека за унищожаване.")
+                }
+                clashes.forEach { h ->
+                    Spacer(Modifier.height(10.dp))
+                    val other = if (h.a.equals(m.name, true)) h.b else h.a
+                    val text = "С $other: ${h.text}"
+                    if (h.level == Interactions.Level.HIGH) Warn(text) else Hint(text)
                 }
 
                 Spacer(Modifier.height(18.dp))
@@ -106,7 +128,41 @@ fun DetailScreen(id: Long) {
                     }
                 }
 
-                Spacer(Modifier.height(24.dp))
+                watch?.let { w ->
+                    Spacer(Modifier.height(16.dp))
+                    Card(Modifier.fillMaxWidth()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Tile(C.onPrimarySoft, C.primarySoft, icon = Ic.HEART)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                T("Какво да следиш", 15.sp, C.ink, 700)
+                                T("На всеки ${w.months} ${if (w.months == 1) "месец" else "месеца"} · ${w.why}", 12.sp, C.mute, 600)
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        val due = MedWatch.due(pid, m.name).associateBy { it.marker }
+                        w.markers.forEach { id ->
+                            val last = main.history(pid, id).lastOrNull()?.second?.date
+                            Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                T(Markers.nameOf(id), 14.sp, C.ink, 700, Modifier.weight(1f))
+                                val late = due.containsKey(id)
+                                Badge(
+                                    if (last == null) "Няма изследване" else (if (late) "Време е · " else "") + last.split("-").reversed().joinToString("."),
+                                    if (late) C.warn else C.success, if (late) C.warnSoft else C.successSoft
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(16.dp))
+                Btn("Листовка", Modifier.fillMaxWidth(), Kind.SOFT, Ic.SEARCH) {
+                    val q = java.net.URLEncoder.encode("${m.name} листовка bda.bg", "UTF-8")
+                    runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com/search?q=$q"))) }
+                        .onFailure { a.say("Няма браузър") }
+                }
+
+                Spacer(Modifier.height(12.dp))
                 Btn("Изхвърлих го", Modifier.fillMaxWidth(), Kind.DANGER, Ic.TRASH) { confirm = true }
             }
         }

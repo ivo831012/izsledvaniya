@@ -185,30 +185,25 @@ fun Badge(text: String, fg: Color, bg: Color, modifier: Modifier = Modifier) {
 
 /** Плъзгащ се избор: полето прескача с отскок към избрания сегмент. */
 @Composable
-fun Segmented(items: List<String>, selected: Int, modifier: Modifier = Modifier, onSelect: (Int) -> Unit) {
-    val d = LocalDensity.current
-    val pos = remember(items.size) { mutableStateListOf(*Array(items.size) { 0f to 0f }) }
-    val (x0, w0) = pos.getOrElse(selected) { 0f to 0f }
-    val x by animateDpAsState(with(d) { x0.toDp() }, spring(0.6f, 400f), label = "segx")
-    val w by animateDpAsState(with(d) { w0.toDp() }, spring(0.6f, 400f), label = "segw")
-    Box(modifier.clip(RoundedCornerShape(18.dp)).background(C.soft).padding(4.dp)) {
-        if (w0 > 0f) Box(Modifier.offset(x = x).width(w).height(40.dp).shadow(2.dp, RoundedCornerShape(14.dp)).clip(RoundedCornerShape(14.dp)).background(C.surface))
-        Row {
+fun Segmented(items: List<String>, selected: Int, modifier: Modifier = Modifier, from: Int = selected, onSelect: (Int) -> Unit) {
+    val pos = remember { androidx.compose.animation.core.Animatable(from.toFloat()) }
+    LaunchedEffect(selected) { pos.animateTo(selected.toFloat(), spring(0.75f, 420f)) }
+    // Еднакви по ширина бутони: хапчето се мести с selected × ширината на един бутон.
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier.clip(RoundedCornerShape(18.dp)).background(C.soft).padding(4.dp)) {
+        val one = maxWidth / items.size.coerceAtLeast(1)
+        val x = one * pos.value
+        Box(Modifier.offset(x = x).width(one).height(40.dp).shadow(2.dp, RoundedCornerShape(14.dp)).clip(RoundedCornerShape(14.dp)).background(C.surface))
+        Row(Modifier.fillMaxWidth()) {
             items.forEachIndexed { i, s ->
                 val c by animateColorAsState(if (i == selected) C.ink else C.mute, tween(250), label = "segc")
                 Box(
-                    Modifier.weight(1f).height(40.dp)
-                        .onGloballyPositioned { pos[i] = it.parentCoordinatesOrNullX() to it.size.width.toFloat() }
-                        .clickable(remember { MutableInteractionSource() }, null) { onSelect(i) },
+                    Modifier.weight(1f).height(40.dp).clickable(remember { MutableInteractionSource() }, null) { onSelect(i) },
                     contentAlignment = Alignment.Center
                 ) { T(s, 14.sp, c, 700, maxLines = 1) }
             }
         }
     }
 }
-
-private fun androidx.compose.ui.layout.LayoutCoordinates.parentCoordinatesOrNullX(): Float =
-    parentCoordinates?.let { p -> p.localPositionOf(this, androidx.compose.ui.geometry.Offset.Zero).x } ?: 0f
 
 @Composable
 fun Toggle(on: Boolean, onChange: (Boolean) -> Unit) {

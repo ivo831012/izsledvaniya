@@ -43,7 +43,6 @@ fun MoreScreen() {
                         }
                     }
                 }
-                MoveCard()
                 Card(Modifier.fillMaxWidth()) {
                     T("Данни", 15.sp, C.ink, 700)
                     T("Хората са профилите от „Семейство“. Всичко се пази само на този телефон.", 13.sp, C.mute, 500)

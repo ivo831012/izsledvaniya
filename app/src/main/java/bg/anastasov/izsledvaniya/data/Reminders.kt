@@ -75,6 +75,34 @@ object Reminders {
                 Store.nudged[p.id] = last.date; changed = true
             }
         }
+        // Показател, който се влошава 3 поредни пъти — веднъж за всяко ново изследване.
+        for (p in Store.profiles) {
+            val hits = runCatching { Drift.of(p.id) }.getOrDefault(emptyList())
+            for (h in hits) {
+                val key = "drift:${p.id}:${h.markerId}"
+                if (Store.nudged[key] == h.lastTest.id) continue
+                val name = Markers.nameOf(h.markerId)
+                notify(ctx, key.hashCode(), "$name се влошава 3 поредни пъти" + (if (Store.profiles.size > 1) " · ${p.name}" else ""),
+                    h.values.joinToString(" → ") { Num.show(it) } + (if (h.outside) " — вече извън нормата." else " — още в нормата, но върви към края ѝ.") + " Покажи го на лекаря.")
+                Store.nudged[key] = h.lastTest.id; changed = true
+            }
+        }
+        // Контролни изследвания заради лекарствата — най-много веднъж месечно за лекарство.
+        val month = today.toString().take(7)
+        for (p in Store.profiles) {
+            val names = (Store.medsOf(p.id).filter { it.end == null }.map { it.name } +
+                runCatching { bg.anastasov.izsledvaniya.apt.AptStore.load(ctx).meds.filter { it.plan != null && it.owner == p.id }.map { it.name } }.getOrDefault(emptyList()))
+                .distinctBy { it.lowercase() }
+            for (n in names) {
+                val due = MedWatch.due(p.id, n)
+                if (due.isEmpty()) continue
+                val key = "watch:${p.id}:${n.lowercase()}"
+                if (Store.nudged[key] == month) continue
+                notify(ctx, key.hashCode(), "Време е за контролно изследване" + (if (Store.profiles.size > 1) " · ${p.name}" else ""),
+                    "Заради $n: " + due.joinToString(", ") { Markers.nameOf(it.marker) } + ".")
+                Store.nudged[key] = month; changed = true
+            }
+        }
         if (changed) Store.save()
     }
 }

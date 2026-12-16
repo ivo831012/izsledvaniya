@@ -22,6 +22,7 @@ object AptStore {
         val tmp = File(f.parentFile, f.name + ".tmp")
         tmp.writeText(db.json())
         tmp.renameTo(f)
+        TodayWidget.refresh(ctx)
     }
 
     fun update(ctx: Context, change: (Db) -> Db): Db = synchronized(lock) {

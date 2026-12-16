@@ -138,7 +138,6 @@ fun MarkerScreen(id: String) {
                 }
             }
             if (last != null) ConditionHint(bg.anastasov.izsledvaniya.data.Personal.why(pid, hist.last().second, id))
-            if (last != null) FeelAroundTest(pid, hist.last().second.date)
 
             if (numeric.isNotEmpty()) {
                 val shape = RoundedCornerShape(22.dp)
@@ -335,7 +334,7 @@ fun LineChart(
         val idx = listOfNotNull(0, hist.lastIndex.takeIf { it > 0 }, picked).distinct()
         idx.forEach { i ->
             val t = hist[i].second
-            val txt = "${monthBg(t.date)} ${t.date.take(4).drop(2)}"
+            val txt = dateBg(t.date)
             val w = measurer.measure(txt, small).size.width
             drawText(measurer, txt, Offset((xOf(i) - w / 2).coerceIn(0f, size.width - w), bottom + 4.dp.toPx()), small)
         }

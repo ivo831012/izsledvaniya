@@ -200,8 +200,8 @@ fun CompareScreen(a: String, b: String?) {
                 T("$both общи показателя", 13.sp, 700, C.blueText, Modifier.padding(top = 4.dp))
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                     T("", 12.sp, 700, C.muted, Modifier.weight(1f))
-                    T(dateShort(old.date), 12.sp, 700, C.muted, Modifier.width(64.dp))
-                    T(dateShort(new.date), 12.sp, 700, C.muted, Modifier.width(64.dp))
+                    T(dateBg(old.date), 12.sp, 700, C.muted, Modifier.width(78.dp))
+                    T(dateBg(new.date), 12.sp, 700, C.muted, Modifier.width(78.dp))
                     T("", 12.sp, 700, C.muted, Modifier.width(56.dp))
                 }
                 ids.forEachIndexed { i, id ->

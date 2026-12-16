@@ -243,8 +243,8 @@ fun ToolsGrid(pid: String, modifier: Modifier = Modifier) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             val due = bg.anastasov.izsledvaniya.data.Screening.dueCount(pid)
             ToolTile(Ico.SHIELD, "Профилактика", if (due == 0) "Всичко е навреме" else "$due за правене", Modifier.weight(1f).appear(4)) { Ui.go(Screen.Screening) }
-            val todayFeel = Store.feelOf(pid).lastOrNull()?.date == LocalDate.now().toString()
-            ToolTile(Ico.SMILE, "Самочувствие", if (todayFeel) "Записано за днес" else "Как си днес?", Modifier.weight(1f).appear(5)) { Ui.go(Screen.Feel) }
+            val docs = Store.visitsOf(pid).sumOf { it.files.size }
+            ToolTile(Ico.FILE, "Документи", if (docs == 0) "Епикризи, направления, рецепти" else "$docs файла · търсене", Modifier.weight(1f).appear(5)) { Ui.go(Screen.Docs) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             ToolTile(Ico.CALC, "Калкулатори", "HOMA, eGFR, единици…", Modifier.weight(1f).appear(2)) { Ui.go(Screen.Calc) }
@@ -514,6 +514,28 @@ fun MedsScreen() {
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
         ScreenTop("Лекарства", "И добавки — виждат се като ленти под графиките", Ico.PILL)
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // Какво не върви заедно сред лекарствата, които взимаш сега.
+            val clashes = bg.anastasov.izsledvaniya.data.Interactions.check(meds.filter { it.end == null }.map { it.name })
+            clashes.forEach { h ->
+                val high = h.level == bg.anastasov.izsledvaniya.data.Interactions.Level.HIGH
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(if (high) C.redSoft else C.blueSoft).padding(14.dp)) {
+                    Icon(Ico.SHIELD, if (high) C.redText else C.blueText, 20.dp)
+                    Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                        T("${h.a} + ${h.b}", 14.sp, 700, if (high) C.redText else C.ink)
+                        T(h.text, 13.sp, 500, C.ink, line = 18.sp)
+                    }
+                }
+            }
+            // Кои изследвания е време да се повторят заради лекарствата.
+            val dueNow = meds.filter { it.end == null }.flatMap { m -> bg.anastasov.izsledvaniya.data.MedWatch.due(pid, m.name).map { m.name to it } }
+                .distinctBy { it.second.marker }
+            if (dueNow.isNotEmpty()) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.blueSoft).padding(14.dp)) {
+                Icon(Ico.BELL, C.blueText, 20.dp)
+                Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                    T("Време е за контролно изследване", 14.sp, 700, C.ink)
+                    T(dueNow.joinToString(", ") { (_, d) -> Markers.nameOf(d.marker) } + " — заради " + dueNow.map { it.first }.distinct().joinToString(", "), 13.sp, 500, C.ink, line = 18.sp)
+                }
+            }
             meds.forEachIndexed { i, m ->
                 val shape = RoundedCornerShape(18.dp)
                 Row(

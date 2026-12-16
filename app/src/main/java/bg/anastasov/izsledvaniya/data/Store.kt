@@ -35,7 +35,8 @@ data class Profile(
 }
 
 /** A file or photo kept with a visit, copied into the app's own storage. */
-data class Attachment(val name: String, val path: String, val mime: String)
+/** A file attached to a visit; [text] is what was read from it (for search in Документи). */
+data class Attachment(val name: String, val path: String, val mime: String, val text: String = "")
 
 /** A visit to a doctor or another examination (ехография, ЕКГ…). */
 data class Visit(
@@ -125,6 +126,9 @@ object Store {
     val current = mutableStateOf("me")
 
     val labs = listOf("Цибалаб", "Рамус", "Неоклиник", "Синево", "Бодимед", "Друга")
+
+    /** Loaded already in this process (the app or an earlier receiver). */
+    val ready get() = ::file.isInitialized
 
     fun init(ctx: Context) {
         file = File(ctx.filesDir, "data.json")
@@ -229,6 +233,12 @@ object Store {
         }
         visits.removeAll { it.id == v.id }; visits += nv; save()
     }
+    /** Keeps the text read from a visit's file (for search in Документи). */
+    fun setFileText(visitId: String, path: String, text: String) {
+        val i = visits.indexOfFirst { it.id == visitId }; if (i < 0) return
+        val v = visits[i]
+        visits[i] = v.copy(files = v.files.map { if (it.path == path) it.copy(text = text.take(20000)) else it }); save()
+    }
     fun deleteVisit(ctx: android.content.Context, id: String) {
         visits.firstOrNull { it.id == id }?.let { v ->
             v.reminderId?.let { r -> reminders.removeAll { it.id == r } }
@@ -325,7 +335,7 @@ object Store {
         }
         o.optJSONArray("visits")?.let { a ->
             for (i in 0 until a.length()) a.getJSONObject(i).let { v ->
-                val fs = v.optJSONArray("files")?.let { f -> (0 until f.length()).map { f.getJSONObject(it).let { x -> Attachment(x.getString("n"), x.getString("p"), x.optString("m")) } } } ?: emptyList()
+                val fs = v.optJSONArray("files")?.let { f -> (0 until f.length()).map { f.getJSONObject(it).let { x -> Attachment(x.getString("n"), x.getString("p"), x.optString("m"), x.optString("t")) } } } ?: emptyList()
                 visits += Visit(v.getString("id"), v.getString("p"), v.getString("date"), v.str("spec"), v.optString("kind", "Преглед"), v.str("doc"), v.str("place"),
                     v.str("reason"), v.str("notes"), v.str("next").ifEmpty { null }, v.optBoolean("booked", true), v.str("rem").ifEmpty { null }, fs)
             }
@@ -378,7 +388,7 @@ object Store {
             visits.forEach { v ->
                 put(JSONObject().put("id", v.id).put("p", v.profileId).put("date", v.date).put("spec", v.specialty).put("kind", v.kind).put("doc", v.doctor)
                     .put("place", v.place).put("reason", v.reason).put("notes", v.notes).put("next", v.next ?: "").put("booked", v.booked).put("rem", v.reminderId ?: "")
-                    .put("files", JSONArray().apply { v.files.forEach { put(JSONObject().put("n", it.name).put("p", it.path).put("m", it.mime)) } }))
+                    .put("files", JSONArray().apply { v.files.forEach { put(JSONObject().put("n", it.name).put("p", it.path).put("m", it.mime).apply { if (it.text.isNotEmpty()) put("t", it.text) }) } }))
             }
         })
         o.put("don", JSONArray().apply { donations.forEach { put(JSONObject().put("id", it.id).put("p", it.profileId).put("date", it.date).put("type", it.type).put("place", it.place)) } })

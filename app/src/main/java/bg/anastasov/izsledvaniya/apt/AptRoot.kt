@@ -35,6 +35,8 @@ object Apt {
     private var s: AppState? = null
     fun state(ctx: Context): AppState = s ?: AppState(ctx.applicationContext).also { s = it }
 
+    var lastTab = 0
+
     /** Раздел, поискан от известие („today“ / „cabinet“). */
     var want by mutableStateOf<String?>(null)
 }
@@ -185,49 +187,10 @@ private fun draft(a: AppState, id: Long, f: Found): Med {
 @Composable
 fun AptTabs() {
     val a = LocalApp.current
-    Segmented(Tab.entries.map { it.title }, a.tab.ordinal, Modifier.fillMaxWidth().padding(bottom = 16.dp)) { i -> a.tab = Tab.entries[i] }
-}
-
-/** Пренасяне от отделното приложение „Аптечка“ (еднократно). */
-@Composable
-fun MoveCard() {
-    val a = LocalApp.current
-    val ctx = LocalContext.current
-    val installed = remember { Migrate.installed(ctx) }
-    if (!installed) return
-    val scope = rememberCoroutineScope()
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
-        val err = r.data?.getStringExtra("error")
-        val uri = r.data?.data
-        when {
-            r.resultCode != Activity.RESULT_OK || uri == null ->
-                a.say(err ?: "„Аптечка“ не отговори. Обнови я до последната версия.")
-            else -> {
-                a.busy = "Пренасям…"
-                scope.launch {
-                    val res = Migrate.run(ctx, uri)
-                    a.busy = ""
-                    a.reload(); Notify.schedule(ctx)
-                    a.say(res)
-                }
-            }
-        }
-    }
-    Card(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Tile(C.onPrimarySoft, C.primarySoft, icon = Ic.BOX)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                T("Пренеси от „Аптечка“", 15.sp, C.ink, 700)
-                T("Лекарства, срокове, снимки, напомняния и спешните карти. После старото приложение може да се изтрие.", 13.sp, C.mute, 500)
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        Btn("Пренеси", Modifier.fillMaxWidth(), Kind.PRIMARY, Ic.DOWNLOAD) {
-            val i = Intent(Migrate.ACTION).setPackage(Migrate.PKG)
-            runCatching { launcher.launch(i) }.onFailure { a.say("Обнови „Аптечка“ до последната версия и опитай пак") }
-        }
-    }
+    // Хапчето тръгва от предишния раздел, за да се вижда как се плъзга.
+    val from = remember { Apt.lastTab }
+    SideEffect { Apt.lastTab = a.tab.ordinal }
+    Segmented(Tab.entries.map { it.title }, a.tab.ordinal, Modifier.fillMaxWidth().padding(bottom = 16.dp), from) { i -> a.tab = Tab.entries[i] }
 }
 
 @Composable

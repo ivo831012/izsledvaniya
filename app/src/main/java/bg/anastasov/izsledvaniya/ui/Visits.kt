@@ -192,7 +192,8 @@ fun VisitScreen(id: String?) {
             f.specialty?.takeIf { spec.isBlank() }?.let { spec = it; n++ }
             f.kind?.takeIf { kind == "Преглед" }?.let { kind = it; n++ }
             f.notes?.let { notes = (notes + (if (notes.isBlank()) "" else "\n") + it).trim(); n++ }
-            if (files.none { it.path == file.absolutePath }) files += Attachment(file.name, file.absolutePath, mime)
+            val i = files.indexOfFirst { it.path == file.absolutePath }
+            if (i < 0) files += Attachment(file.name, file.absolutePath, mime, text.take(20000)) else files[i] = files[i].copy(text = text.take(20000))
             Ui.toast = if (n == 0) "Не намерих данни — документът е прикачен" else "Попълних $n полета — провери ги"
         }
     }

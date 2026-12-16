@@ -132,8 +132,6 @@ private fun EmptyCabinet() {
             T("Снимай кутията или сканирай баркода. Ще пазя срока и ще кажа месец преди да изтече.", 15.sp, C.mute, 500, align = TextAlign.Center)
             Spacer(Modifier.height(24.dp))
             Jelly("Добави първото лекарство", Modifier.fillMaxWidth(), Ic.PLUS) { a.addSheet = true }
-            Spacer(Modifier.height(16.dp))
-            MoveCard()
         }
     }
 }

@@ -125,6 +125,7 @@ fun HomeScreen() {
             } else {
                 SearchBar(Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp))
                 SummaryCard(pid, Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp))
+                DriftCard(pid, Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp))
                 Favorites(pid)
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 10.dp), verticalAlignment = Alignment.Bottom) {
                     T("По системи", 22.sp, 900, C.ink, Modifier.weight(1f))
@@ -229,6 +230,35 @@ private fun SummaryCard(pid: String, modifier: Modifier = Modifier) {
             T(if (parts.isEmpty()) "Какво се промени · PDF за лекаря" else parts.joinToString(" · "), 13.sp, 500, C.inkSoft, maxLines = 1)
         }
         Box(Modifier.size(40.dp).clip(CircleShape).background(C.sky), contentAlignment = Alignment.Center) { Icon(Ico.SUMMARY, C.ink, 20.dp, 2.4f) }
+    }
+}
+
+/** „Влошава се 3 поредни пъти“: показатели, които се движат към края на нормата или извън нея. */
+@Composable
+private fun DriftCard(pid: String, modifier: Modifier = Modifier) {
+    val hits = androidx.compose.runtime.remember(pid, Store.tests.size) { bg.anastasov.izsledvaniya.data.Drift.of(pid) }
+    if (hits.isEmpty()) return
+    val shape = RoundedCornerShape(22.dp)
+    Column(modifier.fillMaxWidth().appear(1).soft(shape).clip(shape).background(C.card).padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(36.dp).clip(CircleShape).background(C.redSoft), contentAlignment = Alignment.Center) { Icon(Ico.UP, C.redText, 18.dp, 2.4f) }
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                T("Влошава се 3 поредни пъти", 16.sp, 900, C.ink)
+                T("Още може да е в норма — но посоката е лоша", 12.sp, 500, C.muted)
+            }
+        }
+        hits.take(5).forEach { h ->
+            Row(
+                Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(14.dp)).background(C.paper).tap(scaleTo = 0.98f) { Ui.go(Screen.Marker(h.markerId)) }.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    T(bg.anastasov.izsledvaniya.data.Markers.nameOf(h.markerId), 14.sp, 700, C.ink, maxLines = 1)
+                    T(h.values.joinToString(" → ") { fmt(it) } + if (h.up) "  ↑" else "  ↓", 12.sp, 700, if (h.outside) C.redText else C.blueText, maxLines = 1)
+                }
+                if (h.outside) Box(Modifier.clip(CircleShape).background(C.redSoft).padding(horizontal = 10.dp, vertical = 4.dp)) { T("извън нормата", 11.sp, 700, C.redText) }
+            }
+        }
     }
 }
 

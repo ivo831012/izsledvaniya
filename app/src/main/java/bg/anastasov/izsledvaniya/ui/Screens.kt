@@ -29,6 +29,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.animateContentSize
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -88,7 +90,7 @@ fun HistoryCard(name: String, hist: List<Pair<Reading, LabTest>>) {
                 Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
                     T(r.text ?: fmt(r.value), 14.sp, 900, if (bad) C.redText else C.blueText, maxLines = 1)
                     Box(Modifier.padding(vertical = 4.dp).fillMaxWidth().height((56f * (r.value / max).toFloat() * grow.value).coerceAtLeast(6f).dp).clip(RoundedCornerShape(10.dp)).background(bar))
-                    T("${monthBg(t.date)} · ${t.lab}", 11.sp, 500, C.muted, maxLines = 1, align = TextAlign.Center)
+                    T("${monthBg(t.date)} ${t.date.take(4)} · ${t.lab}", 11.sp, 500, C.muted, maxLines = 1, align = TextAlign.Center)
                 }
             }
         }
@@ -128,12 +130,39 @@ fun MeaningCard(name: String, r: Reading, hist: List<Pair<Reading, LabTest>>) {
 @Composable
 fun ResultsScreen() {
     val pid = Store.current.value
-    val tests = Store.testsOf(pid)
+    val allTests = Store.testsOf(pid)
+    val labs = allTests.map { it.lab.trim().ifEmpty { "Без лаборатория" } }.groupingBy { it }.eachCount().toList().sortedByDescending { it.second }
+    var lab by remember(pid) { mutableStateOf("") }
+    var open by remember { mutableStateOf(false) }
+    val tests = if (lab.isEmpty()) allTests else allTests.filter { it.lab.trim().ifEmpty { "Без лаборатория" } == lab }
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             Column(Modifier.statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 22.dp)) {
                 T("Резултати", 40.sp, 900, C.ink, line = 44.sp, spacing = (-1).sp)
-                T(if (tests.isEmpty()) "Още няма изследвания" else "${tests.size} изследвания · ${Store.profiles.firstOrNull { it.id == pid }?.name}", 15.sp, 500, C.muted, Modifier.padding(top = 2.dp, bottom = 16.dp))
+                T(if (allTests.isEmpty()) "Още няма изследвания" else "${tests.size} изследвания · ${Store.profiles.firstOrNull { it.id == pid }?.name}", 15.sp, 500, C.muted, Modifier.padding(top = 2.dp, bottom = 16.dp))
+            }
+            // Филтър по клиника – падащо меню.
+            if (labs.size > 1) Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.card).animateContentSize()) {
+                val arrow by androidx.compose.animation.core.animateFloatAsState(if (open) 180f else 0f, label = "arr")
+                Row(Modifier.fillMaxWidth().tap(scaleTo = 0.99f) { open = !open }.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Ico.FILE, C.blueText, 20.dp)
+                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                        T("Клиника", 12.sp, 700, C.muted)
+                        T(lab.ifEmpty { "Всички клиники" }, 16.sp, 700, C.ink, maxLines = 1)
+                    }
+                    Icon(Ico.DOWN, C.muted, 18.dp, modifier = Modifier.graphicsLayer { rotationZ = arrow })
+                }
+                if (open) (listOf("" to allTests.size) + labs).forEach { (name, n) ->
+                    val on = name == lab
+                    Row(
+                        Modifier.fillMaxWidth().background(if (on) C.blueSoft else androidx.compose.ui.graphics.Color.Transparent).tap { lab = name; open = false }.padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        T(name.ifEmpty { "Всички клиники" }, 15.sp, if (on) 700 else 500, if (on) C.blueText else C.ink, Modifier.weight(1f), maxLines = 1)
+                        T("$n", 13.sp, 700, C.muted)
+                        if (on) Icon(Ico.CHECK, C.blueText, 16.dp, modifier = Modifier.padding(start = 8.dp))
+                    }
+                }
             }
             Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (tests.isNotEmpty() || Store.visitsOf(pid).isNotEmpty())
@@ -148,19 +177,24 @@ fun ResultsScreen() {
                         Column(Modifier.weight(1f)) {
                             T(dateBg(t.date), 22.sp, 900, C.ink)
                             T("${t.lab} · ${t.readings.size} показателя", 13.sp, 500, C.muted)
+                            T("Добавено ${addedAt(t.added)}", 12.sp, 500, C.muted)
                         }
                         Box(Modifier.clip(CircleShape).background(if (bad > 0) C.redSoft else C.blueSoft).padding(horizontal = 12.dp, vertical = 6.dp)) {
                             T(if (bad > 0) "$bad за внимание" else "В норма", 13.sp, 700, if (bad > 0) C.redText else C.blueText)
                         }
                     }
                 }
-                if (tests.isEmpty()) AddOption(Ico.PLUS, "Добави първото", "Картонче, снимка или PDF", 0) { Ui.sheet = true }
+                if (allTests.isEmpty()) AddOption(Ico.PLUS, "Добави първото", "Картонче, снимка или PDF", 0) { Ui.sheet = true }
                 Spacer(Modifier.height(20.dp))
             }
         }
         BottomBar(active = "results")
     }
 }
+
+/** Кога е добавено изследването в приложението: „15.12.2026, 14:32“. */
+fun addedAt(ms: Long): String = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault())
+    .format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy, HH:mm"))
 
 /** One test with every value on its range. */
 @Composable
@@ -170,7 +204,7 @@ fun TestScreen(id: String) {
     var confirm by remember { mutableStateOf(false) }
     val groups = t.readings.groupBy { Markers.sysOf(it.markerId) }.toList().sortedBy { it.first.ordinal }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
-        ScreenTop(dateBg(t.date), "${t.lab} · ${t.readings.size} показателя · ${t.source}", action = {
+        ScreenTop(dateBg(t.date), "${t.lab} · ${t.readings.size} показателя · ${t.source}\nДобавено ${addedAt(t.added)}", action = {
             RoundButton(Ico.TRASH, "Изтрий", { confirm = true }, fg = C.redText)
         })
         if (confirm) {
