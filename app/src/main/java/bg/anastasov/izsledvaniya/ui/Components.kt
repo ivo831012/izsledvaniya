@@ -176,7 +176,7 @@ fun BottomBar(active: String) {
             Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 6.dp, end = 6.dp, top = 8.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TabButton(Ico.CHART, "Резултати", active == "results", Modifier.weight(1f)) { if (active == "results") Ui.tab(Screen.Home) else Ui.tab(Screen.Results) }
+            TabButton(Ico.HOME, "Начало", active == "home" || active == "results", Modifier.weight(1f)) { Ui.tab(Screen.Home) }
             TabButton(Ico.KIT, "Аптечка", active == "apteka", Modifier.weight(1f)) { Ui.tab(Screen.Apteka) }
             Box(
                 Modifier.padding(horizontal = 4.dp).size(54.dp).soft(CircleShape).clip(CircleShape).background(C.red).tap { Ui.sheet = true },

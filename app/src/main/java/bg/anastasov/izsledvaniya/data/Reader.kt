@@ -70,14 +70,41 @@ object Reader {
     }.getOrDefault(0)
 
     /** Един бърз прочит (кирилица + латиница) – за кутии на лекарства, по редове. */
-    suspend fun ocrPlain(ctx: Context, uri: Uri): String = withContext(Dispatchers.Default) {
-        val bmp = loadBitmap(ctx, uri, 1800) ?: return@withContext ""
+    suspend fun ocrPlain(ctx: Context, uri: Uri): String = boxLines(ctx, uri).joinToString("\n") { it.first }
+
+    /**
+     * Кутия на лекарство: редовете с височината на буквите (едрият надпис е името).
+     * Ако изправена не се чете нищо смислено – опитва завъртяна на 90° и 270°.
+     */
+    suspend fun boxLines(ctx: Context, uri: Uri): List<Pair<String, Int>> = withContext(Dispatchers.Default) {
+        val bmp = loadBitmap(ctx, uri, 1800) ?: return@withContext emptyList()
         val api = TessBaseAPI()
         try {
-            if (!api.init(tessDir(ctx).absolutePath, "bul+eng")) return@withContext ""
+            if (!api.init(tessDir(ctx).absolutePath, "bul+eng")) return@withContext emptyList()
             api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_AUTO)
-            api.setImage(bmp); api.getUTF8Text().orEmpty()
-        } catch (e: Exception) { "" } finally { api.recycle() }
+            fun read(b: Bitmap): List<Pair<String, Int>> {
+                api.setImage(b); api.getUTF8Text()
+                val out = ArrayList<Pair<String, Int>>()
+                val it = api.resultIterator ?: return out
+                it.begin()
+                do {
+                    val t = it.getUTF8Text(com.googlecode.tesseract.android.TessBaseAPI.PageIteratorLevel.RIL_TEXTLINE)?.trim().orEmpty()
+                    val r = it.getBoundingRect(com.googlecode.tesseract.android.TessBaseAPI.PageIteratorLevel.RIL_TEXTLINE)
+                    val conf = it.confidence(com.googlecode.tesseract.android.TessBaseAPI.PageIteratorLevel.RIL_TEXTLINE)
+                    if (t.isNotEmpty() && conf > 40) out += t to (r?.height() ?: 0)
+                } while (it.next(com.googlecode.tesseract.android.TessBaseAPI.PageIteratorLevel.RIL_TEXTLINE))
+                it.delete()
+                return out
+            }
+            fun good(l: List<Pair<String, Int>>) = l.sumOf { (t, _) -> t.count { c -> c.isLetter() } }
+            var best = read(bmp)
+            if (good(best) < 12) for (deg in listOf(90f, 270f)) {
+                val rot = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, Matrix().apply { postRotate(deg) }, true)
+                val r = read(rot)
+                if (good(r) > good(best)) best = r
+            }
+            best
+        } catch (e: Exception) { emptyList() } finally { api.recycle() }
     }
 
     /** Баркод или DataMatrix от снимката (без мрежа). */

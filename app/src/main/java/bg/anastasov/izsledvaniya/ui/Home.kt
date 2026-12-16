@@ -87,6 +87,8 @@ fun HomeScreen() {
                     T(if (last != null) "ПОСЛЕДНО ИЗСЛЕДВАНЕ" else "ИЗСЛЕДВАНИЯ", 13.sp, 700, C.ink, Modifier.weight(1f), spacing = 1.sp)
                     if (last != null) Box(Modifier.clip(CircleShape).background(C.ink).padding(horizontal = 12.dp, vertical = 6.dp)) { T(last.lab, 13.sp, 700, C.paper) }
                     Spacer(Modifier.size(8.dp))
+                    // Календарът на приема – бързо.
+                    Box(Modifier.size(32.dp).clip(CircleShape).tap { Ui.go(Screen.MedCal) }, contentAlignment = Alignment.Center) { Icon(Ico.CAL, C.ink, 22.dp, 1.8f) }
                     Box(Modifier.size(32.dp).clip(CircleShape).tap { Ui.go(Screen.Settings) }, contentAlignment = Alignment.Center) { Icon(Ico.GEAR, C.ink, 22.dp, 1.8f) }
                 }
                 if (!person?.blood.isNullOrBlank()) Row(Modifier.padding(top = 8.dp)) { BloodBadge(person!!.blood, dark = true) }
@@ -98,6 +100,14 @@ fun HomeScreen() {
                     else "Снимай картончето от лабораторията и започваме",
                     15.sp, 500, C.ink
                 )
+                if (last != null) Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.clip(CircleShape).background(C.ink).tap { Ui.tab(Screen.Results) }.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Ico.CHART, C.paper, 16.dp); T("  Всички резултати (${tests.size})", 13.sp, 700, C.paper)
+                    }
+                    Row(Modifier.clip(CircleShape).background(C.ink.copy(alpha = 0.12f)).tap { Ui.go(Screen.Summary) }.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Ico.SUMMARY, C.ink, 16.dp); T("  Обобщение", 13.sp, 700, C.ink)
+                    }
+                }
             }
 
             UpdateCard(Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp))
@@ -113,6 +123,8 @@ fun HomeScreen() {
                     Column(Modifier.weight(1f)) {
                         T("Нови резултати", 15.sp, 700, C.ink)
                         T("${newest.lab} · ${if (newest.source == "Сайт") "свалени" else "добавени"} ${ago(newest.added)}", 12.sp, 500, C.muted)
+                        val what = androidx.compose.runtime.remember(newest.id) { newsInWords(newest) }
+                        if (what.isNotEmpty()) T(what, 13.sp, 700, C.ink, Modifier.padding(top = 4.dp), line = 18.sp)
                     }
                     Box(Modifier.clip(CircleShape).background(C.ink).tap { Ui.go(Screen.Test(newest.id)) }.padding(horizontal = 16.dp, vertical = 10.dp)) {
                         T("Отвори", 14.sp, 700, C.paper)
@@ -124,9 +136,8 @@ fun HomeScreen() {
                 EmptyHome()
             } else {
                 SearchBar(Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp))
+                // Една карта: личният лекар + обобщението (без повторения).
                 DoctorCard(pid, Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp))
-                SummaryCard(pid, Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp))
-                DriftCard(pid, Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp))
                 Favorites(pid)
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 10.dp), verticalAlignment = Alignment.Bottom) {
                     T("По системи", 22.sp, 900, C.ink, Modifier.weight(1f))
@@ -232,6 +243,27 @@ private fun SummaryCard(pid: String, modifier: Modifier = Modifier) {
         }
         Box(Modifier.size(40.dp).clip(CircleShape).background(C.sky), contentAlignment = Alignment.Center) { Icon(Ico.SUMMARY, C.ink, 20.dp, 2.4f) }
     }
+}
+
+/** „HDL падна · Витамин D се вдигна · 3 извън нормата“ – новото изследване спрямо предишното. */
+fun newsInWords(t: bg.anastasov.izsledvaniya.data.LabTest): String {
+    val parts = ArrayList<String>()
+    var worse = 0; var better = 0
+    val moves = ArrayList<String>()
+    t.readings.filter { it.text == null }.forEach { r ->
+        val prev = Store.history(t.profileId, r.markerId).lastOrNull { it.second.date < t.date }?.first ?: return@forEach
+        val was = prev.status(); val now = r.status()
+        val bad = { st: bg.anastasov.izsledvaniya.data.Status -> st == bg.anastasov.izsledvaniya.data.Status.LOW || st == bg.anastasov.izsledvaniya.data.Status.HIGH }
+        when {
+            !bad(was) && bad(now) -> { worse++; if (moves.size < 2) moves += "${Markers.nameOf(r.markerId)} ${if (r.value > prev.value) "се вдигна" else "падна"} извън нормата" }
+            bad(was) && !bad(now) -> { better++; if (moves.size < 3) moves += "${Markers.nameOf(r.markerId)} се оправи" }
+        }
+    }
+    parts += moves
+    val out = t.readings.count { val st = it.status(); st == bg.anastasov.izsledvaniya.data.Status.LOW || st == bg.anastasov.izsledvaniya.data.Status.HIGH }
+    if (out > 0) parts += "$out извън нормата – покажи ги на лекаря"
+    else parts += "всичко е в норма"
+    return parts.joinToString(" · ")
 }
 
 /** „Влошава се 3 поредни пъти“: показатели, които се движат към края на нормата или извън нея. */

@@ -328,3 +328,22 @@ fun EmptyBox(size: Dp = 120.dp) {
         Ico(Ic.BOX, C.primary, size * 0.5f, 1.6f)
     }
 }
+
+/** Цветът на вида: лекарство – синьо, добавка – зелено, хомеопатия – лилаво. */
+fun kindColors(k: MedKind): Pair<Color, Color> = when (k) {
+    MedKind.MED -> C.primaryText to C.primarySoft
+    MedKind.SUPP -> C.success to C.successSoft
+    MedKind.HOMEO -> (if (C.dark) Color(0xFFC3B2F5) else Color(0xFF6A4BC4)) to (if (C.dark) Color(0xFF2E2650) else Color(0xFFEDE7FB))
+}
+
+/** „от 01.12.2026 · 1 капс. × 2 на ден · 2000 IU“ – за лекарства с разписание. */
+fun planLine(m: Med): String {
+    val p = m.plan ?: return ""
+    val from = p.from.ifEmpty { java.time.Instant.ofEpochMilli(m.added).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString() }
+    val days = Integer.bitCount(p.days and 127)
+    return listOfNotNull(
+        "от ${dmy(from)}" + (if (p.to.isNotEmpty()) " до ${dmy(p.to)}" else ""),
+        "${p.amount} ${m.form.unit} × ${p.times.size} на ден" + (if (days in 1..6) " ($days дни седм.)" else ""),
+        m.strength.takeIf { it.isNotBlank() }
+    ).joinToString(" · ")
+}

@@ -157,7 +157,33 @@ object Activity {
 /** Everything that may explain a value, and personal tips — diet, medicines, donations, activity. */
 object Personal {
     fun why(pid: String, t: LabTest, markerId: String): List<String> =
-        Conditions.explain(t, markerId) + MedEffects.explain(pid, t.date, markerId) + Donor.explain(pid, t.date, markerId)
+        Conditions.explain(t, markerId) + MedEffects.explain(pid, t.date, markerId) + Donor.explain(pid, t.date, markerId) + habitWhy(pid, t, markerId)
+
+    /** Навиците (от „Навици“) – когато показателят е извън нормата в посоката, в която те влияят. */
+    fun habitWhy(pid: String, t: LabTest, markerId: String): List<String> {
+        val h = HabitsStore.of(pid) ?: return emptyList()
+        val r = t.readings.firstOrNull { it.markerId == markerId } ?: return emptyList()
+        val s = r.status()
+        val hi = s == Status.HIGH; val lo = s == Status.LOW
+        return buildList {
+            if (h.alcohol >= 14) {
+                if (hi && markerId in listOf("ggt", "alt", "ast", "tg", "mcv", "ua")) add("Пиеш около ${h.alcohol} питиета седмично – алкохолът вдига ${Markers.nameOf(markerId)}.")
+            } else if (h.alcohol >= 7 && hi && markerId in listOf("ggt", "tg")) add("И умереният алкохол (${h.alcohol} питиета седмично) вдига ${Markers.nameOf(markerId)}.")
+            if (h.smoke == "yes") {
+                if (lo && markerId == "hdl") add("Пушенето сваля HDL (добрия холестерол).")
+                if (hi && markerId in listOf("hgb", "hct", "rbc", "wbc", "crp", "fib")) add("Пушенето вдига ${Markers.nameOf(markerId)}.")
+            }
+            if (h.sleep in 0.0..6.4 && hi && markerId in listOf("glu", "hba1c", "ins", "cort", "crp")) add("Спиш около ${fmtNum(h.sleep)} часа – недоспиването вдига ${Markers.nameOf(markerId)}.")
+            if (h.active == false) {
+                if (lo && markerId == "hdl") add("Малко движение сваля HDL – 30 минути бързо ходене на ден го вдигат.")
+                if (hi && markerId in listOf("tg", "glu", "hba1c", "ins", "ldl")) add("Малкото движение вдига ${Markers.nameOf(markerId)}.")
+            }
+            if (h.veg == false && hi && markerId in listOf("ldl", "chol")) add("Без зеленчуци и фибри всеки ден холестеролът се сваля по-трудно.")
+            if (h.stress >= 4 && hi && markerId in listOf("cort", "glu", "prl")) add("Силният стрес вдига ${Markers.nameOf(markerId)}.")
+        }
+    }
+
+    private fun fmtNum(d: Double) = if (d % 1.0 == 0.0) d.toInt().toString() else "%.1f".format(d)
 
     fun tips(pid: String, markerId: String, r: Reading, t: LabTest): List<String> {
         val p = Store.profile(pid)

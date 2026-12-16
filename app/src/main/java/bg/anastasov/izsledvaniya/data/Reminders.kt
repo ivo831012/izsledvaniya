@@ -75,6 +75,14 @@ object Reminders {
                 Store.nudged[p.id] = last.date; changed = true
             }
         }
+        // Базите (показатели, МКБ, справочник за лекарства) – тихо, най-много веднъж на ден.
+        val day = today.toString()
+        if (Store.nudged["bases"] != day) {
+            Store.nudged["bases"] = day; changed = true
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                runCatching { MarkerDb.refresh() }; runCatching { Icd.refresh() }; runCatching { bg.anastasov.izsledvaniya.apt.MedInfo.refresh(ctx) }
+            }
+        }
         // Показател, който се влошава 3 поредни пъти — веднъж за всяко ново изследване.
         for (p in Store.profiles) {
             val hits = runCatching { Drift.of(p.id) }.getOrDefault(emptyList())

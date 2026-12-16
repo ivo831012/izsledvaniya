@@ -292,20 +292,8 @@ private fun MarkerBaseSection() {
     val scope = rememberCoroutineScope()
     var checking by remember { mutableStateOf(false) }
     val db = bg.anastasov.izsledvaniya.data.MarkerDb
-    T("База с показатели", 18.sp, 900, C.ink, Modifier.padding(top = 12.dp))
-    T(
-        (if (db.version > 0) "Версия ${db.version} от GitHub · " else "Вградената база · ") +
-            "${bg.anastasov.izsledvaniya.data.Markers.all.size} показателя. Обновява се сама при пускане.",
-        14.sp, 500, C.muted, line = 20.sp
-    )
-    Pill(if (checking) "Проверявам…" else "Провери за нова база", false, {
-        if (!checking) scope.launch {
-            checking = true
-            val got = db.refresh()
-            checking = false
-            Ui.toast = if (got) "Базата е обновена до версия ${db.version}" else "Базата е най-новата"
-        }
-    })
+    // Базата с показатели се обновява сама (при пускане и всеки ден) – тук не се показва.
+    @Suppress("UNUSED_VARIABLE") val unused = Triple(db, checking, scope)
     if (Store.learned.isNotEmpty()) {
         T("Запомнени връзки", 16.sp, 900, C.ink, Modifier.padding(top = 8.dp))
         T("Имена, които си свързал с познат показател. „Махни“ връща показателя като непознат.", 13.sp, 500, C.muted, line = 18.sp)
@@ -326,8 +314,8 @@ private fun MarkerBaseSection() {
     }
     val unknown = Store.unknown()
     if (unknown.isNotEmpty()) {
-        T("Непознати показатели", 16.sp, 900, C.ink, Modifier.padding(top = 8.dp))
-        T("Свържи ги с познат показател или ги изпрати — ще ги добавя в базата с описание. Изпращат се само имената, без стойностите.", 13.sp, 500, C.muted, line = 18.sp)
+        T("Показатели, които още не познавам", 16.sp, 900, C.ink, Modifier.padding(top = 8.dp))
+        T("Натисни „Какво е?“, за да го свържеш с познат показател. Или „Помогни да ги разпознаем“ – изпраща само имената (без стойности), за да ги добавя с описание за всички.", 13.sp, 500, C.muted, line = 18.sp)
         unknown.forEach { (name, unit, lab) ->
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.card).padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
@@ -343,6 +331,6 @@ private fun MarkerBaseSection() {
                 }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) { T("Какво е?", 13.sp, 700, C.blueText) }
             }
         }
-        BigButton("Изпрати всички за добавяне", Ico.SHARE, onClick = { openUrl(ctx, bg.anastasov.izsledvaniya.data.MarkerDb.issueUrl(unknown)) }, bg = C.ink, fg = C.paper)
+        BigButton("Помогни да ги разпознаем", Ico.SHARE, onClick = { openUrl(ctx, bg.anastasov.izsledvaniya.data.MarkerDb.issueUrl(unknown)) }, bg = C.ink, fg = C.paper)
     }
 }

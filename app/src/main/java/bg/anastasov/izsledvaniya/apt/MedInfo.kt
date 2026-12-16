@@ -106,22 +106,33 @@ object MedInfo {
         if (c.responseCode != 200) null else c.inputStream.bufferedReader().use { it.readText() }
     }.getOrNull()
 
-    /** Хранителни добавки по баркод (EAN-13/EAN-8) в Open Food Facts. */
-    suspend fun byBarcode(code: String): Product? = withContext(Dispatchers.IO) {
-        if (!code.all { it.isDigit() } || (code.length != 13 && code.length != 8 && code.length != 12)) return@withContext null
-        val text = get("https://world.openfoodfacts.org/api/v2/product/$code.json?fields=product_name,product_name_bg,brands,quantity,ingredients_text,ingredients_text_bg")
-            ?: return@withContext null
-        runCatching {
-            val o = JSONObject(text)
-            if (o.optInt("status") != 1) return@runCatching null
-            val p = o.getJSONObject("product")
-            val name = p.optString("product_name_bg").ifBlank { p.optString("product_name") }.trim()
-            if (name.isEmpty()) null else Product(
-                name, p.optString("brands").substringBefore(',').trim(), p.optString("quantity").trim(),
-                p.optString("ingredients_text_bg").ifBlank { p.optString("ingredients_text") }.trim().take(600),
-                "https://world.openfoodfacts.org/product/$code"
-            )
-        }.getOrNull()
+    /** Продукт по баркод: Open Food Facts, Open Beauty Facts, Open Products Facts, после UPCitemdb. */
+    suspend fun byBarcode(raw: String): Product? = withContext(Dispatchers.IO) {
+        val code = raw.trim().let { if (it.length == 14 && it.startsWith("0")) it.drop(1) else it }
+        if (!code.all { it.isDigit() } || code.length !in listOf(8, 12, 13)) return@withContext null
+        for (host in listOf("world.openfoodfacts.org", "world.openbeautyfacts.org", "world.openproductsfacts.org")) {
+            val text = get("https://$host/api/v2/product/$code.json?fields=product_name,product_name_bg,generic_name,brands,quantity,ingredients_text,ingredients_text_bg") ?: continue
+            val p = runCatching {
+                val o = JSONObject(text)
+                if (o.optInt("status") != 1) return@runCatching null
+                val p = o.getJSONObject("product")
+                val name = p.optString("product_name_bg").ifBlank { p.optString("product_name") }.ifBlank { p.optString("generic_name") }.trim()
+                if (name.isEmpty()) null else Product(
+                    name, p.optString("brands").substringBefore(',').trim(), p.optString("quantity").trim(),
+                    p.optString("ingredients_text_bg").ifBlank { p.optString("ingredients_text") }.trim().take(600),
+                    "https://$host/product/$code"
+                )
+            }.getOrNull()
+            if (p != null) return@withContext p
+        }
+        // UPCitemdb (безплатно, до 100 търсения на ден).
+        get("https://api.upcitemdb.com/prod/trial/lookup?upc=$code")?.let { text ->
+            runCatching {
+                val it0 = JSONObject(text).optJSONArray("items")?.optJSONObject(0) ?: return@runCatching null
+                val title = it0.optString("title").trim()
+                if (title.isEmpty()) null else Product(title, it0.optString("brand").trim(), "", it0.optString("description").trim().take(600), "https://www.upcitemdb.com/upc/$code")
+            }.getOrNull()
+        }
     }
 
     /** Кратко описание от българската Уикипедия (по активното вещество или името). */

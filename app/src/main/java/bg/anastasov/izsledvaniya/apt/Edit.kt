@@ -72,6 +72,13 @@ fun EditScreen(start: Med, isNew: Boolean) {
                 MedKind.SUPP -> "напр. Витамин D3, Магнезий"
                 MedKind.HOMEO -> "напр. Арника, Оцилококцинум"
             })
+            if (m.gtin.isNotEmpty() && m.name.isBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Btn("Търси баркода ${m.gtin} в Google", Modifier.fillMaxWidth(), Kind.SOFT, Ic.SEARCH, height = 40.dp) {
+                    runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com/search?q=${m.gtin}"))) }
+                }
+                T("Виж името и го напиши – после ще го познавам по баркода.", 12.sp, C.mute, 600)
+            }
             Spacer(Modifier.height(10.dp))
             Field(m.strength, { m = m.copy(strength = it) }, "Сила на една " + (if (m.form == Form.CAP) "капсула" else if (m.form == Form.TAB) "таблетка" else "доза"),
                 hint = when (m.kind) { MedKind.MED -> "напр. 500 мг"; MedKind.SUPP -> "напр. 2000 IU, 400 мг"; MedKind.HOMEO -> "напр. 9 CH" })

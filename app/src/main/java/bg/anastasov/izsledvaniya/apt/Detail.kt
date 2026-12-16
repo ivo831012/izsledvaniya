@@ -82,6 +82,15 @@ fun DetailScreen(id: Long) {
                 Spacer(Modifier.height(10.dp))
                 T(m.name, 26.sp, C.ink, 800, lineHeight = 32.sp)
                 T(listOf(m.kind.title, m.strength, m.form.title, Logic.qtyText(m)).filter { it.isNotEmpty() }.joinToString(" · "), 15.sp, C.mute, 600)
+                if (m.plan != null) {
+                    Spacer(Modifier.height(8.dp))
+                    val (kf, kb) = kindColors(m.kind)
+                    Row(Modifier.clip(RoundedCornerShape(14.dp)).background(kb).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Ico(Ic.BELL, kf, 16.dp)
+                        Spacer(Modifier.width(8.dp))
+                        T(planLine(m), 13.sp, kf, 700)
+                    }
+                }
 
                 if (allergic.isNotEmpty()) {
                     Spacer(Modifier.height(14.dp))

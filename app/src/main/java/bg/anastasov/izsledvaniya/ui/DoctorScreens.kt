@@ -84,11 +84,23 @@ fun DoctorCard(pid: String, modifier: Modifier = Modifier) {
             }
             Icon(Ico.BACK, C.paper, 18.dp, modifier = Modifier.rotate(180f))
         }
-        list.take(2).forEach { t ->
-            Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        list.take(3).forEach { t ->
+            Row(Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).tap(onClick = t.go), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(8.dp).clip(CircleShape).background(if (t.urgent) C.red else C.sky))
                 T(t.title, 13.sp, 700, C.paper, Modifier.padding(start = 8.dp), maxLines = 1)
             }
+        }
+        // Обобщението – вътре в същата карта.
+        val ch = remember(pid, Store.tests.size) { Insights.changes(pid) }
+        val better = ch.count { it.trend == Trend.BETTER }
+        val worse = ch.count { it.trend == Trend.WORSE && it.now.bad() }
+        if (ch.isNotEmpty()) Row(
+            Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.paper.copy(alpha = 0.1f)).tap { Ui.go(Screen.Summary) }.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Ico.SUMMARY, C.sky, 18.dp)
+            T("  Обобщение: " + listOfNotNull(better.takeIf { it > 0 }?.let { "$it по-добре" }, worse.takeIf { it > 0 }?.let { "$it по-зле" }).joinToString(" · ").ifEmpty { "без промени" } + " · PDF",
+                13.sp, 700, C.paper, Modifier.weight(1f), maxLines = 1)
         }
     }
 }
@@ -117,6 +129,22 @@ fun DoctorScreen() {
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
                         T(t.title, 15.sp, 700, C.ink, maxLines = 2)
                         T(t.sub, 12.sp, 500, C.muted, maxLines = 3, line = 16.sp)
+                    }
+                }
+            }
+
+            val drift = remember(pid, Store.tests.size) { runCatching { Drift.of(pid) }.getOrDefault(emptyList()) }
+            if (drift.isNotEmpty()) {
+                T("ВЛОШАВА СЕ 3 ПОРЕДНИ ПЪТИ", 12.sp, 700, C.muted, Modifier.padding(top = 10.dp), spacing = 1.sp)
+                drift.take(6).forEach { h ->
+                    val shape = RoundedCornerShape(18.dp)
+                    val last = Store.history(pid, h.markerId).lastOrNull()?.first
+                    Column(Modifier.fillMaxWidth().soft(shape).clip(shape).background(C.card).tap(scaleTo = 0.98f) { Ui.go(Screen.Marker(h.markerId)) }.padding(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            T(Markers.nameOf(h.markerId), 15.sp, 700, C.ink, Modifier.weight(1f), maxLines = 1)
+                            T(h.values.joinToString(" → ") { fmt(it) } + if (h.up) " ↑" else " ↓", 13.sp, 900, if (h.outside) C.redText else C.blueText)
+                        }
+                        if (last != null) RangeBar(last, if (h.outside) C.red else C.sky, Modifier.padding(top = 10.dp).fillMaxWidth())
                     }
                 }
             }
@@ -186,6 +214,9 @@ fun NextTestsScreen() {
                         Column(Modifier.weight(1f)) {
                             T(Markers.nameOf(it.markerId), 15.sp, 700, C.ink)
                             T(it.why, 12.sp, 500, C.muted)
+                            Store.history(pid, it.markerId).lastOrNull()?.first?.takeIf { r -> r.text == null }?.let { r ->
+                                RangeBar(r, if (r.bad()) C.red else C.sky, Modifier.padding(top = 8.dp).fillMaxWidth())
+                            }
                         }
                     }
                 }

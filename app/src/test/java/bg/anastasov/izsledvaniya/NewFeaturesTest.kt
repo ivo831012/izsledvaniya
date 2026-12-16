@@ -60,4 +60,13 @@ class NewFeaturesTest {
         assertEquals("2000 IU", bg.anastasov.izsledvaniya.apt.Scan.strength("ВИТАМИН D3 2000 IU 60 капсули"))
         assertEquals(bg.anastasov.izsledvaniya.apt.MedKind.HOMEO, bg.anastasov.izsledvaniya.apt.Scan.kindOf("Arnica montana 9 CH гранули"))
     }
+
+    @Test
+    fun barcodesNormalized() {
+        assertEquals("0012345678905", bg.anastasov.izsledvaniya.apt.Scan.gs1("012345678905").gtin)
+        assertEquals("3800123456789", bg.anastasov.izsledvaniya.apt.Scan.gs1("03800123456789").gtin)
+        val dm = bg.anastasov.izsledvaniya.apt.Scan.gs1("0103800123456789172806301012345")
+        assertEquals("3800123456789", dm.gtin)
+        assertEquals(2028, dm.expY)
+    }
 }

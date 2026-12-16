@@ -12,7 +12,7 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalDateTime
 
-enum class Tab(val title: String) { CABINET("Аптечка"), TODAY("Днес"), FAMILY("Карти"), MORE("Още") }
+enum class Tab(val title: String) { CABINET("Аптечка"), TODAY("Днес"), MORE("Още") }
 
 /** Екраните, които се отварят над разделите. */
 sealed class Screen {

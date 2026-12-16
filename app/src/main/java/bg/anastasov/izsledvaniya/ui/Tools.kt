@@ -249,13 +249,13 @@ fun ToolsGrid(pid: String, modifier: Modifier = Modifier) {
             ToolTile(Ico.FILE, "Документи", if (docs == 0) "Епикризи, направления, рецепти" else "$docs файла · търсене", Modifier.weight(1f).appear(5)) { Ui.go(Screen.Docs) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ToolTile(Ico.STETH, "Личният ти лекар", "Какво е важно сега, рискове", Modifier.weight(1f).appear(6)) { Ui.go(Screen.Doctor) }
-            ToolTile(Ico.SHIELD, "Какво да правя при…", "Кога вкъщи, кога 112", Modifier.weight(1f).appear(7)) { Ui.go(Screen.Triage) }
+            ToolTile(Ico.DOCTOR, "Личният ти лекар", "Какво е важно сега, рискове", Modifier.weight(1f).appear(6)) { Ui.go(Screen.Doctor) }
+            ToolTile(Ico.ALERT, "Какво да правя при…", "Кога вкъщи, кога 112", Modifier.weight(1f).appear(7)) { Ui.go(Screen.Triage) }
         }
         // Растеж – за деца (и когато възрастта още не е въведена).
         val pa = Store.profile(pid).ageAt(LocalDate.now())
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ToolTile(Ico.PILL, "Календар на приема", "Какво кога си пил", Modifier.weight(1f).appear(8)) { Ui.go(Screen.MedCal) }
+            ToolTile(Ico.CAL, "Календар на приема", "Какво кога си пил", Modifier.weight(1f).appear(8)) { Ui.go(Screen.MedCal) }
             ToolTile(Ico.SMILE, "Навици", HabitsStore.of(pid)?.date?.let { "Последно ${dateBg(it)}" } ?: "Веднъж месечно", Modifier.weight(1f).appear(8)) { Ui.go(Screen.Habits) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -263,11 +263,11 @@ fun ToolsGrid(pid: String, modifier: Modifier = Modifier) {
                 val last = Store.vitalsOf(pid, "height").lastOrNull()
                 ToolTile(Ico.UP, "Растеж", last?.let { "${fmt(it.a)} см · ${dateBg(it.time.take(10))}" } ?: "Ръст и тегло на детето", Modifier.weight(1f).appear(9)) { Ui.go(Screen.Growth) }
             }
-            ToolTile(Ico.LIST, "Следващото изследване", "Какво да поискаш", Modifier.weight(1f).appear(9)) { Ui.go(Screen.NextTests) }
+            ToolTile(Ico.FLASK, "Следващото изследване", "Какво да поискаш", Modifier.weight(1f).appear(9)) { Ui.go(Screen.NextTests) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             ToolTile(Ico.CALC, "Калкулатори", "HOMA, eGFR, единици…", Modifier.weight(1f).appear(2)) { Ui.go(Screen.Calc) }
-            ToolTile(Ico.LIST, "Пакети", "Какво да изследвам", Modifier.weight(1f).appear(3)) { Ui.go(Screen.Panels) }
+            ToolTile(Ico.CUBE, "Пакети", "Какво да изследвам", Modifier.weight(1f).appear(3)) { Ui.go(Screen.Panels) }
         }
     }
 }

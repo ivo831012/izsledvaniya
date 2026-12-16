@@ -134,17 +134,34 @@ fun MedRow(m: Med, modifier: Modifier = Modifier, onClick: () -> Unit) {
         Logic.qtyText(m).takeIf { it.isNotEmpty() }?.let { add(it) }
         if (m.owner.isNotEmpty()) add(Logic.ownerName(a.db, m.owner))
     }.joinToString(" · ")
+    val (kf, kb) = kindColors(m.kind)
+    // Следващата неотбелязана доза днес (минала или до 2 часа напред) – за бързото „Изпих го“.
+    val now = Slots.of(java.time.LocalDateTime.now())
+    val next = if (m.plan == null) null else Slots.day(a.db.copy(meds = listOf(m)), a.today)
+        .filter { Slots.taken(a.db, m.id, it.slot) == null && it.slot <= now + 120 }.lastOrNull()
     Card(modifier.fillMaxWidth(), radius = 18.dp, pad = PaddingValues(horizontal = 14.dp, vertical = 12.dp), onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Tile(fg, bg, tag = m.form.tag)
+            Tile(kf, kb, tag = m.form.tag)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 T(m.name, 15.sp, C.ink, 700, maxLines = 1)
                 T(sub, 12.sp, if (e == Exp.EXPIRED) C.danger else C.mute, 600, maxLines = 1)
+                if (m.plan != null) T(planLine(m), 12.sp, C.primaryText, 700, maxLines = 2)
             }
             val left = Logic.leftText(m, a.today)
             if (left.isNotEmpty() && e != Exp.OK) { Spacer(Modifier.width(8.dp)); T(left, 12.sp, fg, 700) }
-            if (m.plan != null) { Spacer(Modifier.width(8.dp)); Ico(Ic.BELL, C.primaryText, 18.dp) }
+            if (next != null) {
+                Spacer(Modifier.width(8.dp))
+                val t = Slots.time(next.slot)
+                Column(
+                    Modifier.press { a.take(m.id, next.slot); a.say("${m.name} – изпито (%d:%02d)".format(t.hour, t.minute)) }
+                        .clip(RoundedCornerShape(14.dp)).background(C.primary).padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    T("Изпих", 12.sp, C.onPrimary, 800)
+                    T("%d:%02d".format(t.hour, t.minute), 11.sp, C.onPrimary, 600)
+                }
+            } else if (m.plan != null) { Spacer(Modifier.width(8.dp)); Ico(Ic.BELL, C.primaryText, 18.dp) }
         }
     }
 }

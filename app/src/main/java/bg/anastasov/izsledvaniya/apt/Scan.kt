@@ -58,6 +58,9 @@ object Scan {
     fun gs1(raw: String): Found {
         val s = raw.removePrefix("]d2").removePrefix("]C1").removePrefix("]Q3")
         if (s.all { it.isDigit() } && (s.length == 13 || s.length == 8)) return Found(gtin = s, source = "баркод")
+        // UPC-A (12 цифри) = EAN-13 с 0 отпред; GTIN-14 с 0 отпред = EAN-13.
+        if (s.all { it.isDigit() } && s.length == 12) return Found(gtin = "0$s", source = "баркод")
+        if (s.all { it.isDigit() } && s.length == 14) return Found(gtin = if (s.startsWith("0")) s.drop(1) else s, source = "баркод")
         var i = 0
         var gtin = ""; var y = 0; var m = 0
         val gs = '\u001d'
@@ -72,7 +75,7 @@ object Scan {
             if (s[i] == gs) { i++; continue }
             if (i + 2 > s.length) break
             when (s.substring(i, i + 2)) {
-                "01" -> { i += 2; gtin = field(14) }
+                "01" -> { i += 2; gtin = field(14).let { g -> if (g.length == 14 && g.startsWith("0")) g.drop(1) else g } }
                 "17", "15", "16" -> { i += 2; val d = field(6); if (d.length == 6) { y = 2000 + d.substring(0, 2).toInt(); m = d.substring(2, 4).toInt() } }
                 "10", "21" -> { i += 2; field(null) }
                 else -> {
@@ -91,7 +94,8 @@ object Scan {
             val img = InputImage.fromFilePath(ctx, uri)
             TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(img).await()
         }.getOrNull()
-        val tess = runCatching { bg.anastasov.izsledvaniya.data.Reader.ocrPlain(ctx, uri) }.getOrDefault("")
+        val tessLines = runCatching { bg.anastasov.izsledvaniya.data.Reader.boxLines(ctx, uri) }.getOrDefault(emptyList())
+        val tess = tessLines.joinToString("\n") { it.first }
         val codes = runCatching { bg.anastasov.izsledvaniya.data.Reader.barcodes(ctx, uri) }.getOrDefault(emptyList())
         val code = codes.map { gs1(it) }.firstOrNull { it.gtin.isNotEmpty() }
         val all = tess + "\n" + (ml?.text ?: "")
@@ -101,14 +105,14 @@ object Scan {
 
         val skip = Regex("(?i)exp|lot|годен|партида|mg|мг|ml|мл|таблетк|капсул|филмиран|перорал|опаковк|съдържа|tablet|capsul|film|\\d{2}/\\d{2}|www|http|рецепт|лекарствен продукт")
         fun cyr(t: String) = t.count { it in 'а'..'я' || it in 'А'..'Я' }
-        // Кирилица (Tesseract): редовете с име – по-скоро с главни букви и в началото.
-        val tessName = tess.lines().map { it.trim() }.withIndex()
-            .filter { (_, l) -> l.count { it.isLetter() } >= 4 && !skip.containsMatchIn(l) && l.count { it.isLetter() } >= l.length * 0.6 }
-            .maxByOrNull { (i, l) ->
-                val letters = l.filter { it.isLetter() }
+        // Кирилица (Tesseract): най-едрият смислен надпис е името.
+        val tessName = tessLines.withIndex()
+            .filter { (_, p) -> val l = p.first; l.count { it.isLetter() } >= 4 && !skip.containsMatchIn(l) && l.count { it.isLetter() } >= l.length * 0.6 }
+            .maxByOrNull { (i, p) ->
+                val letters = p.first.filter { it.isLetter() }
                 val caps = letters.count { it.isUpperCase() }.toDouble() / letters.length.coerceAtLeast(1)
-                letters.length.coerceAtMost(20) + (if (caps > 0.7) 12 else 0) - i * 0.8
-            }?.value ?: ""
+                p.second * 2.0 + letters.length.coerceAtMost(16) + (if (caps > 0.7) 8 else 0) - i * 0.5
+            }?.value?.first ?: ""
         // Латиница (ML Kit): най-едрият надпис.
         val mlName = ml?.textBlocks?.flatMap { it.lines }
             ?.filter { l -> l.text.count { it.isLetter() } >= 4 && !skip.containsMatchIn(l.text) }
