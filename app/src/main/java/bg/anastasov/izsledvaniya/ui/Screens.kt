@@ -289,6 +289,7 @@ fun TestScreen(id: String) {
             }
             ExplainCard(t)
             AlertsCard(t)
+            DerivedCard(t)
             TestNoteCard(t.id, t.note)
             TestConditionsCard(t)
             if (Store.testsOf(t.profileId).size > 1) {

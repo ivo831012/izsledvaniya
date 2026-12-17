@@ -111,11 +111,11 @@ private val warnFg get() = if (Theme.dark) Color(0xFFF5A87A) else Color(0xFFA350
 
 /** Таблото „Личният ти лекар“. */
 @Composable
-fun DoctorScreen() {
+fun DoctorScreen(top: Boolean = true) {
     val pid = Store.current.value
     val list = todos(pid)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        ScreenTop("Личният ти лекар", Store.profile(pid).name + " · " + dateBg(LocalDate.now().toString()), Ico.DOCTOR)
+        if (top) ScreenTop("Личният ти лекар", Store.profile(pid).name + " · " + dateBg(LocalDate.now().toString()), Ico.DOCTOR)
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             T("СЕГА", 12.sp, 700, C.muted, spacing = 1.sp)
             if (list.isEmpty()) T("Нищо спешно. Продължавай така – и попълвай навиците веднъж месечно.", 15.sp, 500, C.muted)
@@ -198,14 +198,14 @@ private fun MiniTile(icon: String, title: String, modifier: Modifier, onClick: (
 
 /** Следващото изследване: какво да поискаш и защо. */
 @Composable
-fun NextTestsScreen() {
+fun NextTestsScreen(top: Boolean = true) {
     val ctx = LocalContext.current
     val pid = Store.current.value
     val list = remember(pid, Store.tests.size) { NextTests.of(pid) }
     var counter by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            ScreenTop("Следващото изследване", if (list.isEmpty()) "Засега нищо не е наложително" else "${list.size} показателя", Ico.FLASK)
+            if (top) ScreenTop("Следващото изследване", if (list.isEmpty()) "Засега нищо не е наложително" else "${list.size} показателя", Ico.FLASK)
             Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (list.isEmpty()) T("Няма показатели, които да чакат повторно изследване. Профилактиката е в Инструменти.", 15.sp, 500, C.muted)
                 list.forEachIndexed { i, it ->
@@ -227,6 +227,7 @@ fun NextTestsScreen() {
                     }, Modifier.fillMaxWidth(), bg = C.blueSoft, fg = C.blueText)
                     T("Лабораторията може да предложи пакет – често излиза по-евтино.", 12.sp, 500, C.muted)
                 }
+                PanelsList()
                 Spacer(Modifier.height(24.dp))
             }
         }
@@ -380,6 +381,35 @@ fun VisitQuestions(visitId: String, pid: String, specialty: String) {
                     verticalAlignment = Alignment.CenterVertically) {
                     Icon(Ico.PLUS, C.blueText, 14.dp)
                     T(s, 13.sp, 500, C.ink, Modifier.padding(start = 8.dp), line = 18.sp)
+                }
+            }
+        }
+    }
+}
+
+
+/** „Какво да правя сега“ – едно място вместо четири: важното, обобщението и какво да изследвам. */
+@Composable
+fun NowScreen(start: Int) {
+    val pid = Store.current.value
+    var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(start) }
+    Column(Modifier.fillMaxSize()) {
+        ScreenTop("Какво да правя сега", Store.profile(pid).name, Ico.DOCTOR)
+        Row(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp).fillMaxWidth().clip(CircleShape).background(C.card).padding(4.dp)) {
+            listOf("Важно", "Обобщение", "Изследвай").forEachIndexed { i, label ->
+                val on = tab == i
+                Box(
+                    Modifier.weight(1f).height(40.dp).clip(CircleShape).background(if (on) C.ink else Color.Transparent).tap { tab = i },
+                    contentAlignment = Alignment.Center
+                ) { T(label, 14.sp, 800, if (on) C.paper else C.ink, maxLines = 1) }
+            }
+        }
+        Box(Modifier.weight(1f)) {
+            androidx.compose.animation.Crossfade(tab, label = "now") { t ->
+                when (t) {
+                    0 -> DoctorScreen(top = false)
+                    1 -> SummaryScreen(top = false)
+                    else -> NextTestsScreen(top = false)
                 }
             }
         }

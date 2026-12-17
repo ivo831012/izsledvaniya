@@ -294,7 +294,7 @@ fun App() {
                 is Screen.Slip -> SlipScreen(s.login, s.slipId)
                 is Screen.Browser -> Box(Modifier.fillMaxSize())
                 is Screen.Review -> ReviewScreen(s.draft)
-                Screen.Summary -> SummaryScreen()
+                Screen.Summary -> NowScreen(1)
                 Screen.Search -> SearchScreen()
                 is Screen.Marker -> MarkerScreen(s.id)
                 is Screen.Compare -> CompareScreen(s.a, s.b)
@@ -305,8 +305,8 @@ fun App() {
                 Screen.Screening -> ScreeningScreen()
                 Screen.Docs -> DocsScreen()
                 Screen.Growth -> GrowthScreen()
-                Screen.Doctor -> DoctorScreen()
-                Screen.NextTests -> NextTestsScreen()
+                Screen.Doctor -> NowScreen(0)
+                Screen.NextTests -> NowScreen(2)
                 Screen.Habits -> HabitsScreen()
                 Screen.Triage -> TriageScreen()
                 Screen.MedCal -> MedCalendarScreen()
@@ -316,7 +316,7 @@ fun App() {
                 Screen.Apteka -> bg.anastasov.izsledvaniya.apt.AptechkaScreen { BottomBar(active = "apteka") }
                 Screen.Tools -> ToolsScreen()
                 Screen.Calc -> CalcScreen()
-                Screen.Panels -> PanelsScreen()
+                Screen.Panels -> NowScreen(2)
                 is Screen.Panel -> PanelScreen(s.id)
             }
         }

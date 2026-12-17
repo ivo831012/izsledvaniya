@@ -213,7 +213,6 @@ fun MarkerPicker(hint: String, onClose: () -> Unit, onPick: (String) -> Unit) {
                     T(m.sys.title, 12.sp, 500, C.muted)
                 }
             }
-            Spacer(Modifier.height(24.dp))
         }
     }
 }
@@ -249,7 +248,7 @@ fun ToolsGrid(pid: String, modifier: Modifier = Modifier) {
             ToolTile(Ico.FILE, "Документи", if (docs == 0) "Епикризи, направления, рецепти" else "$docs файла · търсене", Modifier.weight(1f).appear(5)) { Ui.go(Screen.Docs) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ToolTile(Ico.DOCTOR, "Личният ти лекар", "Какво е важно сега, рискове", Modifier.weight(1f).appear(6)) { Ui.go(Screen.Doctor) }
+            ToolTile(Ico.DOCTOR, "Какво да правя сега", "Важно, обобщение, изследвания", Modifier.weight(1f).appear(6)) { Ui.go(Screen.Doctor) }
             ToolTile(Ico.ALERT, "Какво да правя при…", "Кога вкъщи, кога 112", Modifier.weight(1f).appear(7)) { Ui.go(Screen.Triage) }
         }
         // Растеж – за деца (и когато възрастта още не е въведена).
@@ -263,12 +262,10 @@ fun ToolsGrid(pid: String, modifier: Modifier = Modifier) {
                 val last = Store.vitalsOf(pid, "height").lastOrNull()
                 ToolTile(Ico.UP, "Растеж", last?.let { "${fmt(it.a)} см · ${dateBg(it.time.take(10))}" } ?: "Ръст и тегло на детето", Modifier.weight(1f).appear(9)) { Ui.go(Screen.Growth) }
             }
-            ToolTile(Ico.FLASK, "Следващото изследване", "Какво да поискаш", Modifier.weight(1f).appear(9)) { Ui.go(Screen.NextTests) }
+            ToolTile(Ico.FLASK, "Какво да изследвам", "Следващо изследване и пакети", Modifier.weight(1f).appear(9)) { Ui.go(Screen.NextTests) }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ToolTile(Ico.CALC, "Калкулатори", "HOMA, eGFR, единици…", Modifier.weight(1f).appear(2)) { Ui.go(Screen.Calc) }
-            ToolTile(Ico.CUBE, "Пакети", "Какво да изследвам", Modifier.weight(1f).appear(3)) { Ui.go(Screen.Panels) }
-        }
+        // Калкулаторите са за любопитните – изчисленията вече излизат сами в изследването.
+        T("Калкулатори и смяна на единици  →", 14.sp, 700, C.blueText, Modifier.align(Alignment.CenterHorizontally).tap { Ui.go(Screen.Calc) }.padding(10.dp))
     }
 }
 
@@ -414,13 +411,13 @@ private fun UnitCard() {
 // ───────────── Panels ─────────────
 
 @Composable
-fun PanelsScreen() {
+fun PanelsList() {
     val pid = Store.current.value
     val latest = Store.latest(pid)
     val yearAgo = LocalDate.now().minusYears(1).toString()
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
-        ScreenTop("Пакети", "Какво да изследваш и какво вече имаш", Ico.CUBE)
-        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    run {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            T("ГОТОВИ ПАКЕТИ", 12.sp, 700, C.muted, spacing = 1.sp, modifier = Modifier.padding(top = 14.dp))
             Panels.all.forEachIndexed { i, p ->
                 val tracked = p.items.filter { it.ids.isNotEmpty() }
                 val fresh = tracked.count { it.ids.any { id -> (latest[id]?.second?.date ?: "") >= yearAgo } }
@@ -894,5 +891,47 @@ fun ToolsScreen() {
             Spacer(Modifier.height(24.dp))
         }
         BottomBar(active = "tools")
+    }
+}
+
+/** Изчисленията от стойностите в изследването – сами, без калкулатор. */
+fun derived(t: LabTest): List<Triple<String, String, Boolean>> {
+    val v = t.readings.filter { it.text == null }.associate { it.markerId to it }
+    fun x(id: String, unitHas: String? = null) = v[id]?.takeIf { r -> unitHas == null || r.unit.contains(unitHas, true) }?.value
+    val p = Store.profile(t.profileId)
+    val female = p.sex == "f"
+    val out = mutableListOf<Triple<String, String, Boolean>>()
+    val glu = x("glu", "mmol"); val ins = x("ins")
+    if (glu != null && ins != null) Calc.homa(glu, ins).let { out += Triple("HOMA-IR ${fmt(Math.round(it * 100) / 100.0)}", Calc.homaWord(it), it >= 2.0) }
+    val tg = x("tg", "mmol"); val hdl = x("hdl", "mmol"); val chol = x("chol", "mmol")
+    if (tg != null && hdl != null && hdl > 0) Calc.tgHdl(tg, hdl).let { out += Triple("Триглицериди/HDL ${fmt(Math.round(it * 100) / 100.0)}", Calc.tgHdlWord(it), it >= 1.3) }
+    if (chol != null && hdl != null && hdl > 0) {
+        Calc.castelli(chol, hdl).let { out += Triple("Холестерол/HDL ${fmt(Math.round(it * 10) / 10.0)}", Calc.castelliWord(it, female), it >= (if (female) 4.5 else 5.0)) }
+        Calc.nonHdl(chol, hdl).let { out += Triple("Не-HDL холестерол ${fmt(Math.round(it * 100) / 100.0)} mmol/L", Calc.nonHdlWord(it), it >= 4.2) }
+    }
+    val crea = x("crea", "mol"); val age = runCatching { p.ageAt(LocalDate.parse(t.date))?.toInt() }.getOrNull()
+    if (crea != null && age != null && age >= 18 && p.sex.isNotEmpty() && v["egfr"] == null)
+        Calc.egfr(crea, age, female).let { out += Triple("Бъбречна функция (eGFR) ${Math.round(it)}", Calc.egfrWord(it), it < 60) }
+    return out
+}
+
+@Composable
+fun DerivedCard(t: LabTest) {
+    val list = remember(t) { derived(t) }
+    if (list.isEmpty()) return
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.card).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Ico.CALC, C.blueText, 18.dp)
+            T("Изчислено от стойностите", 15.sp, 800, C.ink, Modifier.padding(start = 8.dp))
+        }
+        list.forEach { (title, word, bad) ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(if (bad) C.red else C.sky))
+                Column(Modifier.padding(start = 10.dp)) {
+                    T(title, 14.sp, 700, C.ink)
+                    T(word.replaceFirstChar { it.uppercase() }, 13.sp, 500, C.muted, line = 18.sp)
+                }
+            }
+        }
     }
 }

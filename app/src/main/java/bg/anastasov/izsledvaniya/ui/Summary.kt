@@ -54,7 +54,7 @@ import kotlinx.coroutines.withContext
 
 /** What changed since last time: better, worse, and what keeps being out of range. */
 @Composable
-fun SummaryScreen() {
+fun SummaryScreen(top: Boolean = true) {
     val pid = Store.current.value
     val changes = Insights.changes(pid)
     val worse = changes.filter { it.trend == Trend.WORSE && it.now.bad() }
@@ -65,7 +65,7 @@ fun SummaryScreen() {
     val person = Store.profile(pid)
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
-        ScreenTop("Обобщение", "${person.name} · ${changes.size} показателя", Ico.SUMMARY)
+        if (top) ScreenTop("Обобщение", "${person.name} · ${changes.size} показателя", Ico.SUMMARY)
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 CountTile("${better.size}", "по-добре", C.blueText, C.blueSoft, Modifier.weight(1f).appear(0))
