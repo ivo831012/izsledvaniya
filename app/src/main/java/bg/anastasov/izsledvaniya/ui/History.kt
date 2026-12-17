@@ -137,8 +137,8 @@ fun TimelineScreen() {
             listOf(v.doctor, v.notes.lineSequence().firstOrNull() ?: "").filter { it.isNotBlank() }.joinToString(" — "), false) { Ui.go(Screen.Visit(v.id)) }
     }
     Store.medsOf(pid).forEach { m ->
-        ev += Event(m.start, Ico.PILL, "Започна: ${m.name}", m.dose, false) { Ui.go(Screen.Meds) }
-        m.end?.let { e -> ev += Event(e, Ico.PILL, "Спря: ${m.name}", "", false) { Ui.go(Screen.Meds) } }
+        ev += Event(m.start, Ico.PILL, "Започна: ${m.name}", m.dose, false) { openTaking() }
+        m.end?.let { e -> ev += Event(e, Ico.PILL, "Спря: ${m.name}", "", false) { openTaking() } }
     }
     Store.donationsOf(pid).forEach { d -> ev += Event(d.date, Ico.DROP, "Кръводаряване", d.place, false) { Ui.go(Screen.Donations) } }
     val sorted = ev.sortedByDescending { it.date }

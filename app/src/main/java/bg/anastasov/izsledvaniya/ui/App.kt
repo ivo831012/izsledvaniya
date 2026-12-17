@@ -68,7 +68,6 @@ sealed class Screen {
     object Donations : Screen()
     object Visits : Screen()
     object Screening : Screen()
-    object Feel : Screen()
     object Docs : Screen()
     object Growth : Screen()
     object Doctor : Screen()
@@ -79,7 +78,6 @@ sealed class Screen {
     object Timeline : Screen()
     data class LabHistory(val slipId: String) : Screen()
     data class Visit(val id: String?) : Screen()
-    object Meds : Screen()
     object Apteka : Screen()
     object Tools : Screen()
     object Calc : Screen()
@@ -241,7 +239,7 @@ private fun Screen.depth(): Int = when (this) {
     Screen.Settings, is Screen.System, is Screen.Test, is Screen.Slip -> 1
     is Screen.Browser -> 2
     is Screen.Review -> 3
-    Screen.Summary, Screen.Search, is Screen.Profile, Screen.Vitals, Screen.Donations, Screen.Visits, Screen.Screening, Screen.Feel, Screen.Docs, Screen.Growth, Screen.Doctor, Screen.NextTests, Screen.Habits, Screen.Triage, Screen.MedCal, Screen.Timeline, Screen.Meds, Screen.Calc, Screen.Panels -> 1
+    Screen.Summary, Screen.Search, is Screen.Profile, Screen.Vitals, Screen.Donations, Screen.Visits, Screen.Screening, Screen.Docs, Screen.Growth, Screen.Doctor, Screen.NextTests, Screen.Habits, Screen.Triage, Screen.MedCal, Screen.Timeline, Screen.Calc, Screen.Panels -> 1
     is Screen.Panel, is Screen.Visit, is Screen.LabHistory -> 2
     is Screen.Marker, is Screen.Compare -> 2
 }
@@ -305,7 +303,6 @@ fun App() {
                 Screen.Donations -> DonationsScreen()
                 Screen.Visits -> VisitsScreen()
                 Screen.Screening -> ScreeningScreen()
-                Screen.Feel -> FeelScreen()
                 Screen.Docs -> DocsScreen()
                 Screen.Growth -> GrowthScreen()
                 Screen.Doctor -> DoctorScreen()
@@ -316,7 +313,6 @@ fun App() {
                 Screen.Timeline -> TimelineScreen()
                 is Screen.LabHistory -> LabHistoryScreen(s.slipId)
                 is Screen.Visit -> VisitScreen(s.id)
-                Screen.Meds -> MedsScreen()
                 Screen.Apteka -> bg.anastasov.izsledvaniya.apt.AptechkaScreen { BottomBar(active = "apteka") }
                 Screen.Tools -> ToolsScreen()
                 Screen.Calc -> CalcScreen()
@@ -387,3 +383,6 @@ private fun CrashCard() {
         }
     }
 }
+
+/** „Какво приемам“ – разделът „Приемам“ в Аптечката (вече единственото място за лекарствата). */
+fun openTaking() { bg.anastasov.izsledvaniya.apt.Apt.want = "taking"; Ui.tab(Screen.Apteka) }

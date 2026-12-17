@@ -23,12 +23,7 @@ val WeekShort = listOf("П", "В", "С", "Ч", "П", "С", "Н")
 
 fun dmy(iso: String) = iso.split("-").takeIf { it.size == 3 }?.reversed()?.joinToString(".") ?: ""
 
-/** „16.12.2026“ / „16.12.26“ / „16/12/2026“ → ISO; null ако не е дата. */
-fun parseDmy(s: String): String? = runCatching {
-    val p = s.trim().split('.', '/', '-', ' ').filter { it.isNotBlank() }.map { it.toInt() }
-    if (p.size != 3) return null
-    LocalDate.of(if (p[2] < 100) 2000 + p[2] else p[2], p[1], p[0]).toString()
-}.getOrNull()
+.getOrNull()
 
 /**
  * Периодът на прием. Горе два бутона – „От“ и „До“: избираш кой сменяш, после докосваш ден в календара.

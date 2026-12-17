@@ -51,7 +51,7 @@ fun AptechkaScreen(bottomBar: @Composable () -> Unit) {
     LaunchedEffect(Unit) { while (true) { delay(30_000); a.tick() } }
     LaunchedEffect(Apt.want) {
         when (Apt.want) {
-            "today" -> { a.tab = Tab.TODAY; a.stack = emptyList() }
+            "taking" -> { a.tab = Tab.TAKING; a.stack = emptyList() }
             "cabinet" -> { a.tab = Tab.CABINET; a.stack = emptyList() }
             "move" -> { a.tab = if (a.db.meds.isEmpty()) Tab.CABINET else Tab.MORE; a.stack = emptyList() }
         }
@@ -133,7 +133,6 @@ private fun Root(bottomBar: @Composable () -> Unit) {
                     when (t) {
                         Tab.CABINET -> CabinetScreen()
                         Tab.TAKING -> TakingScreen()
-                        Tab.TODAY -> TodayScreen()
                         Tab.MORE -> MoreScreen()
                     }
                 }
@@ -164,8 +163,6 @@ private fun Root(bottomBar: @Composable () -> Unit) {
             when (s) {
                 is Screen.Detail -> DetailScreen(s.id)
                 is Screen.Edit -> EditScreen(s.med, s.isNew)
-                is Screen.Card -> MemberCardScreen(s.id)
-                is Screen.MemberEdit -> MemberEditScreen(s.member, s.isNew)
                 is Screen.PlanEdit -> PlanScreen(s.id)
                 null -> Box(Modifier.size(0.dp))
             }

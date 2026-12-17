@@ -56,7 +56,7 @@ data class Visit(
     val files: List<Attachment> = emptyList()
 )
 
-/** How one felt on a day: 1 (зле) … 5 (отлично) per key of [Feel.keys]. */
+/** Старо „Самочувствие“ – пази се само за резервните копия. */
 data class FeelEntry(val id: String, val profileId: String, val date: String, val v: Map<String, Int>, val note: String = "")
 
 /** One blood donation: "whole" (цяла кръв), "plasma", "platelets". */
@@ -152,6 +152,35 @@ object Store {
         runCatching { val before = tests.toList(); tests.replaceAll { withNorms(it) }; if (tests.toList() != before) save() }
         if (profiles.isEmpty()) { profiles += Profile("me", "Аз"); save() }
         if (profiles.none { it.id == current.value }) current.value = profiles.first().id
+        moveMedsToApteka(ctx)
+    }
+
+    /** Старият списък „Лекарства“ се пренася веднъж в Аптечката – вече има само едно място за лекарствата. */
+    private fun moveMedsToApteka(ctx: Context) {
+        if (meds.isEmpty()) return
+        val today = java.time.LocalDate.now().toString()
+        runCatching {
+            bg.anastasov.izsledvaniya.apt.AptStore.update(ctx) { db ->
+                var id = (db.meds + db.used).maxOfOrNull { it.id }?.plus(1) ?: System.currentTimeMillis()
+                val keep = db.meds.toMutableList(); val used = db.used.toMutableList()
+                meds.forEach { m ->
+                    val ended = m.end != null && m.end <= today
+                    val same = keep.indexOfFirst { it.name.equals(m.name, true) && (it.owner == m.profileId || it.owner.isEmpty()) }
+                    val plan = bg.anastasov.izsledvaniya.apt.Plan(emptyList(), from = m.start, to = m.end ?: "")
+                    if (same >= 0 && !ended) {
+                        // Вече е в аптечката – само отбелязваме, че го приема.
+                        val a = keep[same]
+                        if (a.plan == null) keep[same] = a.copy(plan = plan)
+                    } else {
+                        val n = bg.anastasov.izsledvaniya.apt.Med(id = id++, name = m.name, owner = m.profileId, note = m.dose, plan = plan)
+                        if (ended) used += n.copy(gone = java.time.LocalDate.parse(m.end).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli(), goneWhy = "Спрях го")
+                        else keep += n
+                    }
+                }
+                db.copy(meds = keep, used = used)
+            }
+            meds.clear(); aptCache = null; save()
+        }
     }
 
     fun id(): String = UUID.randomUUID().toString().take(8)
@@ -255,9 +284,7 @@ object Store {
     }.distinctBy { it.first.lowercase() }
 
     /** Лекарствата на човека: записаните тук + тези с напомняне за прием в аптечката (с дозата). */
-    fun medsOf(pid: String) = (meds.filter { it.profileId == pid } + aptMeds().filter { it.profileId == pid }
-        .filter { a -> meds.none { it.profileId == pid && it.end == null && it.name.equals(a.name, true) } })
-        .sortedByDescending { it.start }
+    fun medsOf(pid: String) = aptMeds().filter { it.profileId == pid }.sortedByDescending { it.start }
 
     private var aptCache: Pair<Long, List<Med>>? = null
 

@@ -39,7 +39,7 @@ private fun todos(pid: String): List<Todo> {
         if (next.isNotEmpty()) out += Todo(Ico.LIST, "Време е за изследване (${next.size})", next.take(3).joinToString(", ") { Markers.nameOf(it.markerId) }, false) { Ui.go(Screen.NextTests) }
         val taking = Store.medsOf(pid).filter { it.end == null }.map { it.name }
         val clash = Interactions.check(taking).firstOrNull()
-        if (clash != null) out += Todo(Ico.SHIELD, "${clash.a} + ${clash.b}", clash.text, clash.level == Interactions.Level.HIGH) { Ui.go(Screen.Meds) }
+        if (clash != null) out += Todo(Ico.SHIELD, "${clash.a} + ${clash.b}", clash.text, clash.level == Interactions.Level.HIGH) { openTaking() }
         // Аптечката: изтичащи и свършващи.
         runCatching {
             val db = bg.anastasov.izsledvaniya.apt.AptStore.load(ctx)

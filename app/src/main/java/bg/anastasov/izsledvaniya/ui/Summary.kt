@@ -296,7 +296,7 @@ fun SearchScreen() {
             if (medHits.isNotEmpty()) {
                 T("Лекарства и добавки", 13.sp, 700, C.muted, Modifier.padding(top = 6.dp))
                 medHits.forEach { (n, sub) -> SearchHit(Ico.PILL, n, sub) {
-                    if (sub.endsWith("в аптечката")) { bg.anastasov.izsledvaniya.apt.Apt.want = "cabinet"; Ui.tab(Screen.Apteka) } else Ui.go(Screen.Meds)
+                    if (sub.endsWith("в аптечката")) { bg.anastasov.izsledvaniya.apt.Apt.want = "cabinet"; Ui.tab(Screen.Apteka) } else openTaking()
                 } }
             }
             if (visitHits.isNotEmpty()) {

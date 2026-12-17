@@ -183,11 +183,6 @@ fun dateBg(iso: String): String {
     return "${p[2]}.${p[1]}.${p[0]}"
 }
 
-fun dateShort(iso: String): String {
-    val p = iso.split("-"); if (p.size != 3) return iso
-    return "${p[2]}.${p[1]}"
-}
-
 private val months = listOf("Яну", "Фев", "Март", "Апр", "Май", "Юни", "Юли", "Авг", "Септ", "Окт", "Ноем", "Дек")
 fun monthBg(iso: String): String {
     val p = iso.split("-"); val m = p.getOrNull(1)?.toIntOrNull() ?: return iso
