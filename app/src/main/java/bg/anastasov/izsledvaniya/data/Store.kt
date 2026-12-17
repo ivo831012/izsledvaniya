@@ -142,7 +142,10 @@ object Store {
     /** Loaded already in this process (the app or an earlier receiver). */
     val ready get() = ::file.isInitialized
 
+    private var app: Context? = null
+
     fun init(ctx: Context) {
+        app = ctx.applicationContext
         file = File(ctx.filesDir, "data.json")
         MarkerDb.init(ctx)
         Icd.init(ctx)
@@ -541,6 +544,6 @@ object Store {
         val o = JSONObject(text)
         if (!o.has("tests") || !o.has("profiles")) return false
         o.put("bkdir", backupDir).put("bklast", backupLast)
-        fromJson(o); Markers.setLearned(HashMap(learned)); save(); true
+        fromJson(o); Markers.setLearned(HashMap(learned)); save(); app?.let { moveMedsToApteka(it) }; true
     }.getOrDefault(false)
 }
