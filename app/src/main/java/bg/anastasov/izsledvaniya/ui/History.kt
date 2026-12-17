@@ -146,7 +146,7 @@ fun TimelineScreen() {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
         ScreenTop("Хронология", "${sorted.size} събития", Ico.LIST)
         Column(Modifier.padding(horizontal = 20.dp)) {
-            if (sorted.isEmpty()) T("Още няма нищо записано.", 15.sp, 500, C.muted)
+            if (sorted.isEmpty()) EmptyNote(Ico.LIST, "Тук ще се подредят изследванията, прегледите и лекарствата ти.", "Добави изследване") { Ui.sheet = true }
             var year = ""
             sorted.forEachIndexed { i, e ->
                 if (e.date.take(4) != year) { year = e.date.take(4); T(year, 20.sp, 900, C.ink, Modifier.padding(top = if (i == 0) 0.dp else 14.dp, bottom = 6.dp)) }

@@ -143,6 +143,8 @@ fun ResultsScreen() {
                 T("Резултати", 40.sp, 900, C.ink, line = 44.sp, spacing = (-1).sp)
                 T(if (allTests.isEmpty()) "Още няма изследвания" else "${tests.size} изследвания · ${Store.profiles.firstOrNull { it.id == pid }?.name}", 15.sp, 500, C.muted, Modifier.padding(top = 2.dp, bottom = 16.dp))
             }
+            if (allTests.isEmpty()) EmptyNote(Ico.FLASK, "Снимай листа от лабораторията, качи PDF или ги вземи направо от сайта ѝ.", "Добави изследване",
+                Modifier.padding(horizontal = 20.dp)) { Ui.sheet = true }
             // Двойни изследвания: предложи да се слеят.
             val dups = remember(pid, Store.tests.size) { Store.dupPairs(pid) }
             dups.firstOrNull()?.let { (newer, older) ->
@@ -200,7 +202,6 @@ fun ResultsScreen() {
                         }
                     }
                 }
-                if (allTests.isEmpty()) AddOption(Ico.PLUS, "Добави първото", "Картонче, снимка или PDF", 0) { Ui.sheet = true }
                 Spacer(Modifier.height(20.dp))
             }
         }

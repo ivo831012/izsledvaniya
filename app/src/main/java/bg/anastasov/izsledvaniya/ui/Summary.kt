@@ -73,7 +73,7 @@ fun SummaryScreen(top: Boolean = true) {
                 CountTile("$okNow", "в норма", C.ink, C.card, Modifier.weight(1f).appear(2))
             }
             ReportCard()
-            if (changes.isEmpty()) T("Добави изследване, за да видиш обобщение.", 15.sp, 500, C.muted)
+            if (changes.isEmpty()) EmptyNote(Ico.SUMMARY, "Обобщението се прави от изследванията ти. Добави първото.", "Добави изследване") { Ui.sheet = true }
             Section("По-зле от миналия път", "Отдалечиха се от нормата", worse, 3)
             Section("Трайно извън нормата", "В поне две изследвания подред", stuck, 3 + worse.size)
             Section("Нови извън нормата", "Мерени за първи път", newBad, 3 + worse.size + stuck.size)

@@ -35,6 +35,7 @@ class MainActivity : ComponentActivity() {
         runCatching { bg.anastasov.izsledvaniya.data.Reminders.schedule(this) }
         handle(intent)
         bg.anastasov.izsledvaniya.ui.Theme.load(this)
+        bg.anastasov.izsledvaniya.ui.Intro.init(this)
         setContent {
             val sysDark = androidx.compose.foundation.isSystemInDarkTheme()
             bg.anastasov.izsledvaniya.ui.Theme.system = sysDark
@@ -43,7 +44,12 @@ class MainActivity : ComponentActivity() {
                 val style = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
-            App()
+            val d = androidx.compose.ui.platform.LocalDensity.current
+            val big = bg.anastasov.izsledvaniya.ui.Theme.big
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(
+                    d.density * (if (big) 1.08f else 1f), d.fontScale * (if (big) 1.16f else 1f))
+            ) { App() }
         }
     }
 

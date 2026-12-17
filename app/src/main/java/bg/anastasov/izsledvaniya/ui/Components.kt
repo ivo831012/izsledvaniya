@@ -284,3 +284,18 @@ fun BigButton(text: String, d: String?, onClick: () -> Unit, modifier: Modifier 
     }
 }
 
+
+/** Празен екран, който подсказва следващата стъпка – с бутон, а не само „няма данни“. */
+@Composable
+fun EmptyNote(icon: String, text: String, button: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Column(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(C.card).padding(22.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(Modifier.size(56.dp).clip(CircleShape).background(C.blueSoft), contentAlignment = Alignment.Center) { Icon(icon, C.blueText, 26.dp) }
+        T(text, 15.sp, 600, C.ink, Modifier.padding(top = 14.dp, bottom = 16.dp), line = 21.sp, align = androidx.compose.ui.text.style.TextAlign.Center)
+        Box(Modifier.height(48.dp).clip(CircleShape).background(C.ink).tap(onClick = onClick).padding(horizontal = 22.dp), contentAlignment = Alignment.Center) {
+            T(button, 15.sp, 800, C.paper)
+        }
+    }
+}

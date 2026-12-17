@@ -259,8 +259,9 @@ fun App() {
 
     // From Резултати or Семейство, back goes to the home screen instead of closing the app.
     val onTab = Ui.stack.size == 1 && (Ui.top == Screen.Results || Ui.top == Screen.Family || Ui.top == Screen.Tools || Ui.top == Screen.Apteka)
-    BackHandler(enabled = Ui.pick != null || Ui.sheet || Ui.stack.size > 1 || onTab) {
+    BackHandler(enabled = Intro.show || Ui.pick != null || Ui.sheet || Ui.stack.size > 1 || onTab) {
         when {
+            Intro.show -> Intro.show = false
             Ui.pick != null -> Ui.pick = null
             Ui.sheet -> Ui.sheet = false
             Ui.stack.size > 1 -> Ui.back()
@@ -323,6 +324,8 @@ fun App() {
 
         AddSheet(visible = Ui.sheet, onClose = { Ui.sheet = false })
         CrashCard()
+
+        AnimatedVisibility(Intro.show, enter = fadeIn(), exit = fadeOut() + slideOutVertically { -it / 4 }) { IntroOverlay() }
 
         Ui.pick?.let { (hint, done) -> MarkerPicker(hint, { Ui.pick = null }) { id -> Ui.pick = null; done(id) } }
 

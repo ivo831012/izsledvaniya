@@ -53,7 +53,7 @@ fun RangeCalendar(from: String, to: String, onChange: (String, String) -> Unit) 
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Chip("Постоянно", to.isEmpty()) { onChange(from, ""); target = "from" }
-            listOf(7 to "7 дни", 30 to "1 мес.", 90 to "3 мес.").forEach { (n, t) ->
+            listOf(7 to "7 дни", 30 to "1 месец", 90 to "3 месеца").forEach { (n, t) ->
                 val end = runCatching { LocalDate.parse(from).plusDays(n - 1L).toString() }.getOrDefault("")
                 Chip(t, to == end) { onChange(from, end) }
             }

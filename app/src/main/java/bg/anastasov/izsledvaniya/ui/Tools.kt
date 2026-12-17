@@ -155,7 +155,7 @@ fun UnknownCard(id: String, t: LabTest?) {
                 Ui.pick = Markers.nameOf(id) to { real ->
                     Store.learn(id, real)
                     Ui.back(); Ui.go(Screen.Marker(real))
-                    Ui.toast = "Запомних. Ако е грешка — Настройки → Запомнени връзки"
+                    Ui.toast = "Запомних. Ако е грешка – Настройки → За напреднали"
                 }
             }, modifier = Modifier.weight(1f), bg = C.sky, fg = C.ink)
             BigButton("Изпрати", Ico.SHARE, onClick = {
@@ -352,7 +352,7 @@ fun CalcScreen() {
                     v?.let { when { it < 18.5 -> "под нормата"; it < 25 -> "нормално"; it < 30 -> "наднормено"; else -> "затлъстяване" } }, v != null && (v < 18.5 || v >= 25))
             }
             UnitCard()
-            T("Калкулаторите са за ориентир. Резултатите ги тълкува лекарят.", 12.sp, 500, C.muted, Modifier.padding(bottom = 24.dp))
+            T("Сметките са само за ориентир. Какво значат – казва лекарят.", 12.sp, 500, C.muted, Modifier.padding(bottom = 24.dp))
         }
     }
 }

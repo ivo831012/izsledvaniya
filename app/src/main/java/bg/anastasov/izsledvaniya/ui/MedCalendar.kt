@@ -162,7 +162,7 @@ fun MedCalendarScreen() {
                         T("от ${dateBg(l.start.toString())}" + (l.end?.let { " до ${dateBg(it.toString())}" } ?: ""), 11.sp, 500, C.muted)
                     }
                 }
-            } else T("Няма записани лекарства за този месец. Добави напомняне за прием в аптечката или запис в Лекарства.", 13.sp, 500, C.muted, line = 18.sp)
+            } else EmptyNote(Ico.PILL, "Този месец няма записано лекарство.", "Какво приемам") { openTaking() }
 
             picked?.let { d -> DayDetail(d, data, tests[d.toString()].orEmpty(), data.lanes.filter { it.on(d) }) }
             Spacer(Modifier.height(24.dp))

@@ -118,7 +118,7 @@ fun DoctorScreen(top: Boolean = true) {
         if (top) ScreenTop("Личният ти лекар", Store.profile(pid).name + " · " + dateBg(LocalDate.now().toString()), Ico.DOCTOR)
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             T("СЕГА", 12.sp, 700, C.muted, spacing = 1.sp)
-            if (list.isEmpty()) T("Нищо спешно. Продължавай така – и попълвай навиците веднъж месечно.", 15.sp, 500, C.muted)
+            if (list.isEmpty()) EmptyNote(Ico.CHECK, "Нищо спешно. Попълвай навиците веднъж месечно – съветите стават по-точни.", "Попълни навиците") { Ui.go(Screen.Habits) }
             list.forEachIndexed { i, t ->
                 val shape = RoundedCornerShape(18.dp)
                 Row(Modifier.fillMaxWidth().appear(i).soft(shape).clip(shape).background(C.card).tap(scaleTo = 0.98f, onClick = t.go).padding(14.dp),
@@ -207,7 +207,7 @@ fun NextTestsScreen(top: Boolean = true) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             if (top) ScreenTop("Следващото изследване", if (list.isEmpty()) "Засега нищо не е наложително" else "${list.size} показателя", Ico.FLASK)
             Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (list.isEmpty()) T("Няма показатели, които да чакат повторно изследване. Профилактиката е в Инструменти.", 15.sp, 500, C.muted)
+                if (list.isEmpty()) EmptyNote(Ico.FLASK, "Нищо не чака повторно изследване. Виж профилактиката според възрастта.", "Профилактика") { Ui.go(Screen.Screening) }
                 list.forEachIndexed { i, it ->
                     Row(Modifier.fillMaxWidth().appear(i).clip(RoundedCornerShape(16.dp)).background(C.card).padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically) {
