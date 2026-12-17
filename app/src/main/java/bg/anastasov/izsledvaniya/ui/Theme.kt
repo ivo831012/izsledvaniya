@@ -45,8 +45,15 @@ object Theme {
     var system by mutableStateOf(false)
     val dark: Boolean get() = when (mode) { "dark" -> true; "light" -> false; else -> system }
 
-    fun load(ctx: android.content.Context) { mode = ctx.getSharedPreferences("ui", 0).getString("theme", "") ?: "" }
+    /** Едър режим: по-голям текст и по-големи бутони – за по-възрастни или по-слабо виждащи. */
+    var big by mutableStateOf(false)
+
+    fun load(ctx: android.content.Context) {
+        val p = ctx.getSharedPreferences("ui", 0)
+        mode = p.getString("theme", "") ?: ""; big = p.getBoolean("big", false)
+    }
     fun set(ctx: android.content.Context, m: String) { mode = m; ctx.getSharedPreferences("ui", 0).edit().putString("theme", m).apply() }
+    fun setBig(ctx: android.content.Context, on: Boolean) { big = on; ctx.getSharedPreferences("ui", 0).edit().putBoolean("big", on).apply() }
 }
 
 /** Colours of design variant Г ("Бланка" + body-system cards), светли и тъмни. */
@@ -181,11 +188,6 @@ fun fmt(v: Double): String = bg.anastasov.izsledvaniya.data.Num.show(v)
 fun dateBg(iso: String): String {
     val p = iso.split("-"); if (p.size != 3) return iso
     return "${p[2]}.${p[1]}.${p[0]}"
-}
-
-fun dateShort(iso: String): String {
-    val p = iso.split("-"); if (p.size != 3) return iso
-    return "${p[2]}.${p[1]}"
 }
 
 private val months = listOf("Яну", "Фев", "Март", "Апр", "Май", "Юни", "Юли", "Авг", "Септ", "Окт", "Ноем", "Дек")

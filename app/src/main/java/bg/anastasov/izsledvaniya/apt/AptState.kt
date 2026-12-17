@@ -12,14 +12,12 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalDateTime
 
-enum class Tab(val title: String) { CABINET("Аптечка"), TAKING("Приемам"), TODAY("Днес"), MORE("Още") }
+enum class Tab(val title: String) { CABINET("Аптечка"), TAKING("Приемам"), MORE("Още") }
 
 /** Екраните, които се отварят над разделите. */
 sealed class Screen {
     data class Detail(val id: Long) : Screen()
     data class Edit(val med: Med, val isNew: Boolean) : Screen()
-    data class Card(val id: String) : Screen()
-    data class MemberEdit(val member: Member, val isNew: Boolean) : Screen()
     data class PlanEdit(val id: Long) : Screen()
 }
 

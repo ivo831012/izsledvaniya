@@ -132,12 +132,15 @@ fun SettingsScreen() {
                     Pill(t, Theme.mode == k, { Theme.set(tctx, k) })
                 }
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Pill("Обикновен текст", !Theme.big, { Theme.setBig(tctx, false) })
+                Pill("Едър текст", Theme.big, { Theme.setBig(tctx, true) })
+            }
             T("Обновяване", 18.sp, 900, C.ink, Modifier.padding(top = 12.dp))
             if (Ui.update != null) UpdateCard()
             else BigButton(if (Ui.updChecking) "Проверявам…" else "Провери за нова версия", Ico.REFRESH, onClick = { Ui.checkUpdate(ctx, scope, silent = false) }, bg = C.ink, fg = C.paper)
 
             BackupSection()
-            MarkerBaseSection()
 
             T("Напомняния", 18.sp, 900, C.ink, Modifier.padding(top = 12.dp))
             val me = Store.profile()
@@ -160,6 +163,23 @@ fun SettingsScreen() {
             }
 
             // Картончетата не се показват тук – пазят се тихо за автоматичното теглене на резултати.
+
+            // Рядко нужното – свито, за да не плаши.
+            var adv by remember { mutableStateOf(false) }
+            Row(
+                Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.card).tap { adv = !adv }.padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    T("За напреднали", 16.sp, 900, C.ink)
+                    T("Непознати показатели и запомнени имена", 13.sp, 500, C.muted)
+                }
+                Icon(if (adv) Ico.UP else Ico.DOWN, C.muted, 18.dp)
+            }
+            if (adv) {
+                MarkerBaseSection()
+                if (Store.learned.isEmpty() && Store.unknown().isEmpty()) T("Всички показатели са познати – тук няма нищо за правене.", 14.sp, 500, C.muted)
+            }
 
             T("Поверителност", 18.sp, 900, C.ink, Modifier.padding(top = 12.dp))
             T("Резултатите, паролите и снимките остават само на този телефон. Текстът се разпознава на самия телефон. Няма проследяване.", 14.sp, 500, C.muted, line = 20.sp)
@@ -209,7 +229,7 @@ private fun BackupSection() {
         }
     }
     T("Резервно копие", 18.sp, 900, C.ink, Modifier.padding(top = 12.dp))
-    T("Всичко в един файл — хора, изследвания, прегледи със снимките и файловете им, бележки, цели. Паролите от картончетата не влизат.", 14.sp, 500, C.muted, line = 20.sp)
+    T("Всичко в един файл — хора, изследвания, прегледи със снимките и файловете им, бележки, цели. Паролите за лабораториите не влизат.", 14.sp, 500, C.muted, line = 20.sp)
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         BigButton("Запази", Ico.DOWN, onClick = { save.launch(bg.anastasov.izsledvaniya.data.Backup.fileName()) }, modifier = Modifier.weight(1f), bg = C.ink, fg = C.paper)
         BigButton("Възстанови", Ico.UPLOAD, onClick = { open.launch(arrayOf("application/zip", "application/json", "text/plain", "application/octet-stream")) }, modifier = Modifier.weight(1f), bg = C.blueSoft, fg = C.blueText)

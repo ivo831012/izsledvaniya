@@ -155,7 +155,7 @@ fun UnknownCard(id: String, t: LabTest?) {
                 Ui.pick = Markers.nameOf(id) to { real ->
                     Store.learn(id, real)
                     Ui.back(); Ui.go(Screen.Marker(real))
-                    Ui.toast = "Запомних. Ако е грешка — Настройки → Запомнени връзки"
+                    Ui.toast = "Запомних. Ако е грешка – Настройки → За напреднали"
                 }
             }, modifier = Modifier.weight(1f), bg = C.sky, fg = C.ink)
             BigButton("Изпрати", Ico.SHARE, onClick = {
@@ -213,7 +213,6 @@ fun MarkerPicker(hint: String, onClose: () -> Unit, onPick: (String) -> Unit) {
                     T(m.sys.title, 12.sp, 500, C.muted)
                 }
             }
-            Spacer(Modifier.height(24.dp))
         }
     }
 }
@@ -232,7 +231,7 @@ fun ToolsGrid(pid: String, modifier: Modifier = Modifier) {
             ToolTile(Ico.HEART, "Кръвно и тегло",
                 listOfNotNull(bp?.let { "${fmt(it.a)}/${fmt(it.b ?: 0.0)}" }, w?.let { "${fmt(it.a)} кг" }).joinToString(" · ").ifEmpty { "Запиши или вземи от телефона" },
                 Modifier.weight(1f).appear(0)) { Ui.go(Screen.Vitals) }
-            ToolTile(Ico.PILL, "Лекарства", if (meds == 0) "Какво взимаш и от кога" else "$meds в момента", Modifier.weight(1f).appear(1)) { Ui.go(Screen.Meds) }
+            ToolTile(Ico.PILL, "Лекарства", if (meds == 0) "Какво взимаш и от кога" else "$meds в момента", Modifier.weight(1f).appear(1)) { openTaking() }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             val next = bg.anastasov.izsledvaniya.data.Donor.next(pid)
@@ -249,7 +248,7 @@ fun ToolsGrid(pid: String, modifier: Modifier = Modifier) {
             ToolTile(Ico.FILE, "Документи", if (docs == 0) "Епикризи, направления, рецепти" else "$docs файла · търсене", Modifier.weight(1f).appear(5)) { Ui.go(Screen.Docs) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ToolTile(Ico.DOCTOR, "Личният ти лекар", "Какво е важно сега, рискове", Modifier.weight(1f).appear(6)) { Ui.go(Screen.Doctor) }
+            ToolTile(Ico.DOCTOR, "Какво да правя сега", "Важно, обобщение, изследвания", Modifier.weight(1f).appear(6)) { Ui.go(Screen.Doctor) }
             ToolTile(Ico.ALERT, "Какво да правя при…", "Кога вкъщи, кога 112", Modifier.weight(1f).appear(7)) { Ui.go(Screen.Triage) }
         }
         // Растеж – за деца (и когато възрастта още не е въведена).
@@ -263,12 +262,10 @@ fun ToolsGrid(pid: String, modifier: Modifier = Modifier) {
                 val last = Store.vitalsOf(pid, "height").lastOrNull()
                 ToolTile(Ico.UP, "Растеж", last?.let { "${fmt(it.a)} см · ${dateBg(it.time.take(10))}" } ?: "Ръст и тегло на детето", Modifier.weight(1f).appear(9)) { Ui.go(Screen.Growth) }
             }
-            ToolTile(Ico.FLASK, "Следващото изследване", "Какво да поискаш", Modifier.weight(1f).appear(9)) { Ui.go(Screen.NextTests) }
+            ToolTile(Ico.FLASK, "Какво да изследвам", "Следващо изследване и пакети", Modifier.weight(1f).appear(9)) { Ui.go(Screen.NextTests) }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ToolTile(Ico.CALC, "Калкулатори", "HOMA, eGFR, единици…", Modifier.weight(1f).appear(2)) { Ui.go(Screen.Calc) }
-            ToolTile(Ico.CUBE, "Пакети", "Какво да изследвам", Modifier.weight(1f).appear(3)) { Ui.go(Screen.Panels) }
-        }
+        // Калкулаторите са за любопитните – изчисленията вече излизат сами в изследването.
+        T("Калкулатори и смяна на единици  →", 14.sp, 700, C.blueText, Modifier.align(Alignment.CenterHorizontally).tap { Ui.go(Screen.Calc) }.padding(10.dp))
     }
 }
 
@@ -355,7 +352,7 @@ fun CalcScreen() {
                     v?.let { when { it < 18.5 -> "под нормата"; it < 25 -> "нормално"; it < 30 -> "наднормено"; else -> "затлъстяване" } }, v != null && (v < 18.5 || v >= 25))
             }
             UnitCard()
-            T("Калкулаторите са за ориентир. Резултатите ги тълкува лекарят.", 12.sp, 500, C.muted, Modifier.padding(bottom = 24.dp))
+            T("Сметките са само за ориентир. Какво значат – казва лекарят.", 12.sp, 500, C.muted, Modifier.padding(bottom = 24.dp))
         }
     }
 }
@@ -414,13 +411,13 @@ private fun UnitCard() {
 // ───────────── Panels ─────────────
 
 @Composable
-fun PanelsScreen() {
+fun PanelsList() {
     val pid = Store.current.value
     val latest = Store.latest(pid)
     val yearAgo = LocalDate.now().minusYears(1).toString()
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
-        ScreenTop("Пакети", "Какво да изследваш и какво вече имаш", Ico.CUBE)
-        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    run {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            T("ГОТОВИ ПАКЕТИ", 12.sp, 700, C.muted, spacing = 1.sp, modifier = Modifier.padding(top = 14.dp))
             Panels.all.forEachIndexed { i, p ->
                 val tracked = p.items.filter { it.ids.isNotEmpty() }
                 val fresh = tracked.count { it.ids.any { id -> (latest[id]?.second?.date ?: "") >= yearAgo } }
@@ -497,171 +494,6 @@ fun PanelScreen(id: String) {
 // ───────────── Medicines ─────────────
 
 /** Лекарство от аптечката, предложено за списъка с приеманите. */
-private class AptMed(val name: String, val dose: String, val member: String, val since: String, val taking: Boolean)
-
-@Composable
-fun MedsScreen() {
-    val ctx = LocalContext.current
-    val pid = Store.current.value
-    val meds = Store.medsOf(pid)
-    // Лекарствата от аптечката (в същото приложение): с напомняне за прием са отбелязани предварително.
-    val cabinet = remember(pid) {
-        val db = bg.anastasov.izsledvaniya.apt.AptStore.load(ctx)
-        db.meds.filter { m -> m.plan == null && (m.owner.isEmpty() || m.owner == pid) }.map { m ->
-            val p = m.plan
-            val dose = listOfNotNull(
-                p?.let { "${it.amount} ${m.form.unit}" },
-                p?.times?.sorted()?.takeIf { it.isNotEmpty() }?.joinToString(", ") { bg.anastasov.izsledvaniya.apt.Slots.hm(it) }
-            ).joinToString(" · ")
-            val since = java.time.Instant.ofEpochMilli(m.added).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
-            AptMed(m.name, dose, if (m.owner == pid) Store.profile(pid).name else "", since, p != null || m.cat == "Витамини")
-        }.distinctBy { it.name.lowercase() }
-    }
-    val offered = remember { androidx.compose.runtime.mutableStateListOf<AptMed>() }
-    val chosen = remember { androidx.compose.runtime.mutableStateListOf<String>() }
-    fun openCabinet() {
-        offered.clear(); chosen.clear()
-        offered += cabinet.filter { m -> meds.none { it.name.equals(m.name, true) && it.end == null } }
-        offered.filter { it.taking }.forEach { chosen += it.name }
-        if (offered.isEmpty()) Ui.toast = "Всичко от аптечката вече е тук"
-    }
-    var adding by remember { mutableStateOf(meds.isEmpty()) }
-    var name by remember { mutableStateOf("") }
-    var dose by remember { mutableStateOf("") }
-    var start by remember { mutableStateOf(dateBg(LocalDate.now().toString())) }
-    var end by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
-        ScreenTop("Лекарства", "И добавки — виждат се като ленти под графиките", Ico.PILL, action = {
-            RoundButton(Ico.LIST, "Календар", { Ui.go(Screen.MedCal) })
-        })
-        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            // Какво не върви заедно сред лекарствата, които взимаш сега.
-            val clashes = bg.anastasov.izsledvaniya.data.Interactions.check(meds.filter { it.end == null }.map { it.name })
-            clashes.forEach { h ->
-                val high = h.level == bg.anastasov.izsledvaniya.data.Interactions.Level.HIGH
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(if (high) C.redSoft else C.blueSoft).padding(14.dp)) {
-                    Icon(Ico.SHIELD, if (high) C.redText else C.blueText, 20.dp)
-                    Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                        T("${h.a} + ${h.b}", 14.sp, 700, if (high) C.redText else C.ink)
-                        T(h.text, 13.sp, 500, C.ink, line = 18.sp)
-                    }
-                }
-            }
-            // Кои изследвания е време да се повторят заради лекарствата.
-            val dueNow = meds.filter { it.end == null }.flatMap { m -> bg.anastasov.izsledvaniya.data.MedWatch.due(pid, m.name).map { m.name to it } }
-                .distinctBy { it.second.marker }
-            if (dueNow.isNotEmpty()) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.blueSoft).padding(14.dp)) {
-                Icon(Ico.BELL, C.blueText, 20.dp)
-                Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                    T("Време е за контролно изследване", 14.sp, 700, C.ink)
-                    T(dueNow.joinToString(", ") { (_, d) -> Markers.nameOf(d.marker) } + " — заради " + dueNow.map { it.first }.distinct().joinToString(", "), 13.sp, 500, C.ink, line = 18.sp)
-                }
-            }
-            meds.forEachIndexed { i, m ->
-                val shape = RoundedCornerShape(18.dp)
-                Row(
-                    Modifier.fillMaxWidth().appear(i).soft(shape).clip(shape).background(C.card).padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    val fromApt = m.id.startsWith("apt:")
-                    Box(Modifier.size(10.dp).clip(CircleShape).background(if (m.end == null) C.sky else C.line))
-                    Column(Modifier.weight(1f).padding(start = 6.dp)) {
-                        T(m.name, 16.sp, 700, C.ink, maxLines = 1)
-                        if (m.dose.isNotBlank()) T(m.dose, 13.sp, 500, C.ink, maxLines = 2)
-                        T((if (fromApt) "от аптечката · " else "") + "от ${dateBg(m.start)} · " + (m.end?.let { "до ${dateBg(it)}" } ?: "още го взимаш"), 12.sp, 500, if (fromApt) C.blueText else C.muted)
-                    }
-                    if (fromApt) Box(Modifier.height(36.dp).clip(CircleShape).border(2.dp, C.ink, CircleShape).tap {
-                        bg.anastasov.izsledvaniya.apt.Apt.want = "cabinet"; Ui.tab(Screen.Apteka)
-                    }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) { T("Аптечка", 13.sp, 700, C.ink) }
-                    else if (m.end == null) Box(Modifier.height(36.dp).clip(CircleShape).border(2.dp, C.ink, CircleShape).tap {
-                        Store.saveMed(m.copy(end = LocalDate.now().toString())); Ui.toast = "Отбелязах, че спря ${m.name}"
-                    }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) { T("Спрях", 13.sp, 700, C.ink) }
-                    if (!fromApt) Box(Modifier.size(36.dp).clip(CircleShape).tap { Store.removeMed(m.id)?.let { back -> Ui.deleted("${m.name} е махнато", back) } }, contentAlignment = Alignment.Center) { Icon(Ico.TRASH, C.muted, 18.dp) }
-                }
-            }
-            if (cabinet.isNotEmpty()) {
-                if (offered.isEmpty()) Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.blueSoft).tap(scaleTo = 0.98f) { openCabinet() }.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Ico.PILL, C.blueText, 22.dp)
-                    Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                        T("Избери от аптечката", 15.sp, 700, C.ink)
-                        T("Отбележи какво взимаш в момента", 12.sp, 500, C.muted)
-                    }
-                    T("›", 20.sp, 900, C.blueText)
-                } else {
-                    val shape = RoundedCornerShape(22.dp)
-                    Column(Modifier.fillMaxWidth().soft(shape).clip(shape).background(C.card).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        T("От аптечката", 17.sp, 900, C.ink)
-                        T("Отбележи какво взимаш сега. Тези с напомняне за прием вече са в списъка.", 12.sp, 500, C.muted, line = 16.sp)
-                        offered.forEach { m ->
-                            val on = m.name in chosen
-                            Row(
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (on) C.blueSoft else C.paper)
-                                    .tap { if (on) chosen.remove(m.name) else chosen += m.name }.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(Modifier.size(22.dp).clip(CircleShape).background(if (on) C.blueText else C.line), contentAlignment = Alignment.Center) {
-                                    if (on) T("✓", 13.sp, 900, Color.White)
-                                }
-                                Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                                    T(m.name, 15.sp, 700, C.ink, maxLines = 1)
-                                    T(listOf(m.dose, m.member, m.since.takeIf { it.isNotEmpty() }?.let { "от ${dateBg(it)}" } ?: "").filter { it.isNotEmpty() }.joinToString(" · "), 12.sp, 500, C.muted, maxLines = 1)
-                                }
-                            }
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Pill("Добави ${chosen.size}", true, {
-                                offered.filter { it.name in chosen }.forEach { m ->
-                                    Store.saveMed(Med(Store.id(), pid, m.name, m.dose, m.since.ifEmpty { LocalDate.now().toString() }, null))
-                                }
-                                Ui.toast = "Добавих ${chosen.size}"; offered.clear(); chosen.clear()
-                            })
-                            Pill("Отказ", false, { offered.clear(); chosen.clear() })
-                        }
-                        T("Началната дата е кога е добавено в аптечката — поправи я, ако го взимаш от по-рано.", 12.sp, 500, C.muted, line = 16.sp)
-                    }
-                }
-            }
-            if (adding) {
-                val shape = RoundedCornerShape(22.dp)
-                Column(Modifier.fillMaxWidth().soft(shape).clip(shape).background(C.card).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    T("Добави", 17.sp, 900, C.ink)
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("Витамин D3", "Желязо", "B12", "Магнезий", "Омега-3", "Фолиева киселина", "Статин", "Тироксин", "Метформин", "Противозачатъчни")
-                            .forEach { s -> Pill(s, name == s, { name = s }) }
-                    }
-                    Field("Име", name, { name = it })
-                    Field("Доза (например 2000 IU)", dose, { dose = it })
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Box(Modifier.weight(1f)) { Field("От", start, { start = it }, keyboard = KeyboardType.Number) }
-                        Box(Modifier.weight(1f)) { Field("До (празно = още)", end, { end = it }, keyboard = KeyboardType.Number) }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Pill("Запази", true, {
-                            val s = parseDate(start); val e = if (end.isBlank()) null else parseDate(end)
-                            when {
-                                name.isBlank() -> Ui.toast = "Напиши име"
-                                s == null -> Ui.toast = "Напиши датата като 01.10.2026"
-                                end.isNotBlank() && e == null -> Ui.toast = "Напиши крайната дата като 01.12.2026"
-                                else -> {
-                                    Store.saveMed(Med(Store.id(), pid, name.trim(), dose.trim(), s, e))
-                                    name = ""; dose = ""; end = ""; adding = false
-                                }
-                            }
-                        })
-                        if (meds.isNotEmpty()) Pill("Отказ", false, { adding = false })
-                    }
-                }
-            } else BigButton("Добави лекарство или добавка", Ico.PLUS, onClick = { adding = true }, bg = C.ink, fg = C.paper)
-            T("Така на графиката на витамин D ще видиш кога си взимал D3 и как се е променило.", 13.sp, 500, C.muted, line = 18.sp, modifier = Modifier.padding(bottom = 24.dp))
-        }
-    }
-}
-
-// ───────────── Blood pressure, weight, pulse ─────────────
-
 private fun bpWord(s: Double, d: Double) = when {
     s >= 180 || d >= 110 -> "много високо — потърси лекар" to true
     s >= 140 || d >= 90 -> "високо" to true
@@ -1059,5 +891,47 @@ fun ToolsScreen() {
             Spacer(Modifier.height(24.dp))
         }
         BottomBar(active = "tools")
+    }
+}
+
+/** Изчисленията от стойностите в изследването – сами, без калкулатор. */
+fun derived(t: LabTest): List<Triple<String, String, Boolean>> {
+    val v = t.readings.filter { it.text == null }.associate { it.markerId to it }
+    fun x(id: String, unitHas: String? = null) = v[id]?.takeIf { r -> unitHas == null || r.unit.contains(unitHas, true) }?.value
+    val p = Store.profile(t.profileId)
+    val female = p.sex == "f"
+    val out = mutableListOf<Triple<String, String, Boolean>>()
+    val glu = x("glu", "mmol"); val ins = x("ins")
+    if (glu != null && ins != null) Calc.homa(glu, ins).let { out += Triple("HOMA-IR ${fmt(Math.round(it * 100) / 100.0)}", Calc.homaWord(it), it >= 2.0) }
+    val tg = x("tg", "mmol"); val hdl = x("hdl", "mmol"); val chol = x("chol", "mmol")
+    if (tg != null && hdl != null && hdl > 0) Calc.tgHdl(tg, hdl).let { out += Triple("Триглицериди/HDL ${fmt(Math.round(it * 100) / 100.0)}", Calc.tgHdlWord(it), it >= 1.3) }
+    if (chol != null && hdl != null && hdl > 0) {
+        Calc.castelli(chol, hdl).let { out += Triple("Холестерол/HDL ${fmt(Math.round(it * 10) / 10.0)}", Calc.castelliWord(it, female), it >= (if (female) 4.5 else 5.0)) }
+        Calc.nonHdl(chol, hdl).let { out += Triple("Не-HDL холестерол ${fmt(Math.round(it * 100) / 100.0)} mmol/L", Calc.nonHdlWord(it), it >= 4.2) }
+    }
+    val crea = x("crea", "mol"); val age = runCatching { p.ageAt(LocalDate.parse(t.date))?.toInt() }.getOrNull()
+    if (crea != null && age != null && age >= 18 && p.sex.isNotEmpty() && v["egfr"] == null)
+        Calc.egfr(crea, age, female).let { out += Triple("Бъбречна функция (eGFR) ${Math.round(it)}", Calc.egfrWord(it), it < 60) }
+    return out
+}
+
+@Composable
+fun DerivedCard(t: LabTest) {
+    val list = remember(t) { derived(t) }
+    if (list.isEmpty()) return
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.card).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Ico.CALC, C.blueText, 18.dp)
+            T("Изчислено от стойностите", 15.sp, 800, C.ink, Modifier.padding(start = 8.dp))
+        }
+        list.forEach { (title, word, bad) ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(if (bad) C.red else C.sky))
+                Column(Modifier.padding(start = 10.dp)) {
+                    T(title, 14.sp, 700, C.ink)
+                    T(word.replaceFirstChar { it.uppercase() }, 13.sp, 500, C.muted, line = 18.sp)
+                }
+            }
+        }
     }
 }

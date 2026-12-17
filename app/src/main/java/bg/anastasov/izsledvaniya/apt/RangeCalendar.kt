@@ -23,13 +23,6 @@ val WeekShort = listOf("П", "В", "С", "Ч", "П", "С", "Н")
 
 fun dmy(iso: String) = iso.split("-").takeIf { it.size == 3 }?.reversed()?.joinToString(".") ?: ""
 
-/** „16.12.2026“ / „16.12.26“ / „16/12/2026“ → ISO; null ако не е дата. */
-fun parseDmy(s: String): String? = runCatching {
-    val p = s.trim().split('.', '/', '-', ' ').filter { it.isNotBlank() }.map { it.toInt() }
-    if (p.size != 3) return null
-    LocalDate.of(if (p[2] < 100) 2000 + p[2] else p[2], p[1], p[0]).toString()
-}.getOrNull()
-
 /**
  * Периодът на прием. Горе два бутона – „От“ и „До“: избираш кой сменяш, после докосваш ден в календара.
  * След „От“ сам минава на „До“. „Постоянно“ = без край.
@@ -60,7 +53,7 @@ fun RangeCalendar(from: String, to: String, onChange: (String, String) -> Unit) 
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Chip("Постоянно", to.isEmpty()) { onChange(from, ""); target = "from" }
-            listOf(7 to "7 дни", 30 to "1 мес.", 90 to "3 мес.").forEach { (n, t) ->
+            listOf(7 to "7 дни", 30 to "1 месец", 90 to "3 месеца").forEach { (n, t) ->
                 val end = runCatching { LocalDate.parse(from).plusDays(n - 1L).toString() }.getOrDefault("")
                 Chip(t, to == end) { onChange(from, end) }
             }

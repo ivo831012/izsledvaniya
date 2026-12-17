@@ -194,30 +194,6 @@ private fun SearchBar(modifier: Modifier = Modifier) {
     }
 }
 
-/** "От миналия път: 3 по-добре, 1 по-зле" — opens the full summary and the report for the doctor. */
-@Composable
-private fun SummaryCard(pid: String, modifier: Modifier = Modifier) {
-    val ch = bg.anastasov.izsledvaniya.data.Insights.changes(pid)
-    val better = ch.count { it.trend == bg.anastasov.izsledvaniya.data.Trend.BETTER }
-    val worse = ch.count { it.trend == bg.anastasov.izsledvaniya.data.Trend.WORSE && it.now.bad() }
-    val stuck = ch.count { it.streak >= 2 }
-    val shape = RoundedCornerShape(22.dp)
-    Row(
-        modifier.fillMaxWidth().appear(0).clip(shape).background(C.ink).tap(scaleTo = 0.98f) { Ui.go(Screen.Summary) }.padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Column(Modifier.weight(1f)) {
-            T("Обобщение и справка", 17.sp, 900, C.paper)
-            val parts = listOfNotNull(
-                better.takeIf { it > 0 }?.let { "$it по-добре" },
-                worse.takeIf { it > 0 }?.let { "$it по-зле" },
-                stuck.takeIf { it > 0 }?.let { "$it трайно извън" }
-            )
-            T(if (parts.isEmpty()) "Какво се промени · PDF за лекаря" else parts.joinToString(" · "), 13.sp, 500, C.inkSoft, maxLines = 1)
-        }
-        Box(Modifier.size(40.dp).clip(CircleShape).background(C.sky), contentAlignment = Alignment.Center) { Icon(Ico.SUMMARY, C.ink, 20.dp, 2.4f) }
-    }
-}
 
 /** „HDL падна · Витамин D се вдигна · 3 извън нормата“ – новото изследване спрямо предишното. */
 fun newsInWords(t: bg.anastasov.izsledvaniya.data.LabTest): String {
@@ -240,34 +216,6 @@ fun newsInWords(t: bg.anastasov.izsledvaniya.data.LabTest): String {
     return parts.joinToString(" · ")
 }
 
-/** „Влошава се 3 поредни пъти“: показатели, които се движат към края на нормата или извън нея. */
-@Composable
-private fun DriftCard(pid: String, modifier: Modifier = Modifier) {
-    val hits = androidx.compose.runtime.remember(pid, Store.tests.size) { bg.anastasov.izsledvaniya.data.Drift.of(pid) }
-    if (hits.isEmpty()) return
-    val shape = RoundedCornerShape(22.dp)
-    Column(modifier.fillMaxWidth().appear(1).soft(shape).clip(shape).background(C.card).padding(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(36.dp).clip(CircleShape).background(C.redSoft), contentAlignment = Alignment.Center) { Icon(Ico.UP, C.redText, 18.dp, 2.4f) }
-            Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                T("Влошава се 3 поредни пъти", 16.sp, 900, C.ink)
-                T("Още може да е в норма — но посоката е лоша", 12.sp, 500, C.muted)
-            }
-        }
-        hits.take(5).forEach { h ->
-            Row(
-                Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(14.dp)).background(C.paper).tap(scaleTo = 0.98f) { Ui.go(Screen.Marker(h.markerId)) }.padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    T(bg.anastasov.izsledvaniya.data.Markers.nameOf(h.markerId), 14.sp, 700, C.ink, maxLines = 1)
-                    T(h.values.joinToString(" → ") { fmt(it) } + if (h.up) "  ↑" else "  ↓", 12.sp, 700, if (h.outside) C.redText else C.blueText, maxLines = 1)
-                }
-                if (h.outside) Box(Modifier.clip(CircleShape).background(C.redSoft).padding(horizontal = 10.dp, vertical = 4.dp)) { T("извън нормата", 11.sp, 700, C.redText) }
-            }
-        }
-    }
-}
 
 /** The person's starred markers with a small line each. */
 @Composable

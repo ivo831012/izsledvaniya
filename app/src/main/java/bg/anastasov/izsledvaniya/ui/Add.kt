@@ -469,7 +469,7 @@ fun BrowserScreen(lab: String, user: String, pass: String, slipId: String?, star
 
                     Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Pill("Отвори в Chrome", true, { openOutside() })
-                        Pill("Друг режим", false, {
+                        Pill("Опитай пак по друг начин", false, {
                             // Some sites draw nothing with the GPU inside an app; draw them in software instead.
                             web?.setLayerType(android.view.View.LAYER_TYPE_SOFTWARE, null); noForm = false; diag = null; web?.reload()
                         })
@@ -486,7 +486,7 @@ fun BrowserScreen(lab: String, user: String, pass: String, slipId: String?, star
             ) {
                 Box(Modifier.size(10.dp).clip(CircleShape).background(C.red))
                 T("  Записвам · $events събития", 13.sp, 700, C.ink, Modifier.weight(1f))
-                T("Изпрати записа", 13.sp, 900, C.blueText)
+                T("Изпрати ми, за да го поправя", 13.sp, 900, C.blueText)
             }
             diag?.let { T(it, 11.sp, 500, C.muted, Modifier.padding(bottom = 8.dp), line = 15.sp) }
             BigButton("Вземи резултата", Ico.CHECK, onClick = { take() })
@@ -680,7 +680,7 @@ private fun ReviewRow(r: Row4, modifier: Modifier, onDelete: () -> Unit) {
             if (Markers.isCustom(r.markerId)) T("Не го познавам · натисни „Какво е?“", 12.sp, 700, C.blueText, maxLines = 1,
                 modifier = Modifier.tap {
                     val custom = r.markerId
-                    Ui.pick = Markers.nameOf(custom) to { real -> Store.learn(custom, real); r.markerId = real; Ui.toast = "Запомних. Ако е грешка — Настройки → Запомнени връзки" }
+                    Ui.pick = Markers.nameOf(custom) to { real -> Store.learn(custom, real); r.markerId = real; Ui.toast = "Запомних. Ако е грешка – Настройки → За напреднали" }
                 })
             val range = when {
                 r.lo != null && r.hi != null -> "норма ${fmt(r.lo)}–${fmt(r.hi)}"

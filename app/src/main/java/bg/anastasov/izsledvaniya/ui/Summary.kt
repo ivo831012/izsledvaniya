@@ -54,7 +54,7 @@ import kotlinx.coroutines.withContext
 
 /** What changed since last time: better, worse, and what keeps being out of range. */
 @Composable
-fun SummaryScreen() {
+fun SummaryScreen(top: Boolean = true) {
     val pid = Store.current.value
     val changes = Insights.changes(pid)
     val worse = changes.filter { it.trend == Trend.WORSE && it.now.bad() }
@@ -65,7 +65,7 @@ fun SummaryScreen() {
     val person = Store.profile(pid)
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
-        ScreenTop("Обобщение", "${person.name} · ${changes.size} показателя", Ico.SUMMARY)
+        if (top) ScreenTop("Обобщение", "${person.name} · ${changes.size} показателя", Ico.SUMMARY)
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 CountTile("${better.size}", "по-добре", C.blueText, C.blueSoft, Modifier.weight(1f).appear(0))
@@ -73,7 +73,7 @@ fun SummaryScreen() {
                 CountTile("$okNow", "в норма", C.ink, C.card, Modifier.weight(1f).appear(2))
             }
             ReportCard()
-            if (changes.isEmpty()) T("Добави изследване, за да видиш обобщение.", 15.sp, 500, C.muted)
+            if (changes.isEmpty()) EmptyNote(Ico.SUMMARY, "Обобщението се прави от изследванията ти. Добави първото.", "Добави изследване") { Ui.sheet = true }
             Section("По-зле от миналия път", "Отдалечиха се от нормата", worse, 3)
             Section("Трайно извън нормата", "В поне две изследвания подред", stuck, 3 + worse.size)
             Section("Нови извън нормата", "Мерени за първи път", newBad, 3 + worse.size + stuck.size)
@@ -296,7 +296,7 @@ fun SearchScreen() {
             if (medHits.isNotEmpty()) {
                 T("Лекарства и добавки", 13.sp, 700, C.muted, Modifier.padding(top = 6.dp))
                 medHits.forEach { (n, sub) -> SearchHit(Ico.PILL, n, sub) {
-                    if (sub.endsWith("в аптечката")) { bg.anastasov.izsledvaniya.apt.Apt.want = "cabinet"; Ui.tab(Screen.Apteka) } else Ui.go(Screen.Meds)
+                    if (sub.endsWith("в аптечката")) { bg.anastasov.izsledvaniya.apt.Apt.want = "cabinet"; Ui.tab(Screen.Apteka) } else openTaking()
                 } }
             }
             if (visitHits.isNotEmpty()) {

@@ -35,6 +35,7 @@ class MainActivity : ComponentActivity() {
         runCatching { bg.anastasov.izsledvaniya.data.Reminders.schedule(this) }
         handle(intent)
         bg.anastasov.izsledvaniya.ui.Theme.load(this)
+        bg.anastasov.izsledvaniya.ui.Intro.init(this)
         setContent {
             val sysDark = androidx.compose.foundation.isSystemInDarkTheme()
             bg.anastasov.izsledvaniya.ui.Theme.system = sysDark
@@ -43,7 +44,12 @@ class MainActivity : ComponentActivity() {
                 val style = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
-            App()
+            val d = androidx.compose.ui.platform.LocalDensity.current
+            val big = bg.anastasov.izsledvaniya.ui.Theme.big
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(
+                    d.density * (if (big) 1.08f else 1f), d.fontScale * (if (big) 1.16f else 1f))
+            ) { App() }
         }
     }
 
@@ -55,7 +61,12 @@ class MainActivity : ComponentActivity() {
     /** A PDF or photo shared from another app ("Сподели" → Изследвания). */
     private fun handle(i: Intent?) {
         // От известие на аптечката: отвори раздела „Аптечка“.
-        i?.getStringExtra("apt")?.let { bg.anastasov.izsledvaniya.apt.Apt.want = it; bg.anastasov.izsledvaniya.ui.Ui.tab(bg.anastasov.izsledvaniya.ui.Screen.Apteka); i.removeExtra("apt"); return }
+        i?.getStringExtra("apt")?.let {
+            // „Днес“ вече е синята плочка на началото – там се отмятат дозите.
+            if (it == "today") bg.anastasov.izsledvaniya.ui.Ui.tab(bg.anastasov.izsledvaniya.ui.Screen.Home)
+            else { bg.anastasov.izsledvaniya.apt.Apt.want = it; bg.anastasov.izsledvaniya.ui.Ui.tab(bg.anastasov.izsledvaniya.ui.Screen.Apteka) }
+            i.removeExtra("apt"); return
+        }
         if (i?.action == Intent.ACTION_VIEW) {
             val u = i.data ?: return
             Ui.pendingUri = u to (i.type ?: contentResolver.getType(u) ?: "application/pdf")
