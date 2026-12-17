@@ -67,6 +67,19 @@ fun EditScreen(start: Med, isNew: Boolean) {
             // Лекарство, добавка или хомеопатия.
             Segmented(MedKind.entries.map { it.title }, m.kind.ordinal, Modifier.fillMaxWidth()) { i -> m = m.copy(kind = MedKind.entries[i]) }
             Spacer(Modifier.height(14.dp))
+            // Приемам ли го сега – отделно от срока в аптечката.
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Chip("Само го пазя", m.plan == null) { m = m.copy(plan = null) }
+                Chip("Приемам го", m.plan != null) {
+                    if (m.plan == null) m = m.copy(plan = Plan(emptyList(), 127, 1, java.time.LocalDate.now().toString(), ""))
+                }
+            }
+            if (m.plan != null) {
+                Spacer(Modifier.height(10.dp))
+                val p = m.plan!!
+                RangeCalendar(p.from.ifEmpty { java.time.LocalDate.now().toString() }, p.to) { f, t -> m = m.copy(plan = p.copy(from = f, to = t)) }
+            }
+            Spacer(Modifier.height(14.dp))
             Field(m.name, { m = m.copy(name = it) }, "Име", hint = when (m.kind) {
                 MedKind.MED -> "напр. Парацетамол"
                 MedKind.SUPP -> "напр. Витамин D3, Магнезий"

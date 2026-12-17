@@ -191,8 +191,9 @@ object Report {
     }
 
     /** One marker as a picture for Viber: name, last value against the norm, the chart over time. */
-    fun markerImage(ctx: Context, profileId: String, markerId: String): File? {
-        val hist = Store.history(profileId, markerId).filter { it.first.text == null }
+    fun markerImage(ctx: Context, profileId: String, markerId: String, lastN: Int = 0): File? {
+        val all = Store.history(profileId, markerId).filter { it.first.text == null }
+        val hist = if (lastN > 0) all.takeLast(lastN) else all
         if (hist.isEmpty()) return null
         val face = runCatching { ResourcesCompat.getFont(ctx, R.font.golos) }.getOrNull() ?: Typeface.SANS_SERIF
         fun paint(size: Float, color: Int = ink, bold: Boolean = false) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -218,6 +219,57 @@ object Report {
         val f = File(dir, "pokazatel-${markerId.replace(':', '_')}.png")
         f.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
         return f
+    }
+
+    /** Цяло изследване като картинка: лаборатория, дата, всеки показател със стойност и норма. */
+    fun testImage(ctx: Context, t: LabTest, onlyBad: Boolean = false): File {
+        val face = runCatching { ResourcesCompat.getFont(ctx, R.font.golos) }.getOrNull() ?: Typeface.SANS_SERIF
+        fun paint(size: Float, color: Int = ink, bold: Boolean = false) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.create(face, if (bold) Typeface.BOLD else Typeface.NORMAL); textSize = size; this.color = color
+        }
+        val rows = t.readings.filter { !onlyBad || it.status() == Status.LOW || it.status() == Status.HIGH }
+        val w = 1080; val rowH = 78f; val top = 300f
+        val h = (top + rows.size * rowH + 120f).toInt().coerceAtLeast(600)
+        val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(248, 250, 252))
+        c.drawRect(0f, 0f, w.toFloat(), 16f, Paint().apply { color = sky })
+        c.drawText("${bg(t.date)} · ${t.lab}", 60f, 120f, paint(60f, ink, true))
+        c.drawText(Store.profile(t.profileId).name + " · " + (if (onlyBad) "извън нормата: ${rows.size}" else "${rows.size} показателя"), 60f, 185f, paint(34f, muted))
+        c.drawText("ПОКАЗАТЕЛ", 60f, 265f, paint(24f, muted, true))
+        c.drawText("СТОЙНОСТ", 600f, 265f, paint(24f, muted, true))
+        c.drawText("НОРМА", 830f, 265f, paint(24f, muted, true))
+        rows.forEachIndexed { i, r ->
+            val y = top + i * rowH + 50f
+            if (i % 2 == 0) c.drawRect(40f, y - 50f, w - 40f, y + 22f, Paint().apply { color = Color.rgb(238, 244, 249) })
+            val bad = r.status() == Status.LOW || r.status() == Status.HIGH
+            var name = Markers.nameOf(r.markerId)
+            val np = paint(34f, ink, true)
+            while (np.measureText(name) > 520f && name.length > 4) name = name.dropLast(2) + "…"
+            c.drawText(name, 60f, y, np)
+            val v = (r.text ?: fmt(r.value)) + (if (r.status() == Status.HIGH) " ↑" else if (r.status() == Status.LOW) " ↓" else "")
+            c.drawText(v, 600f, y, paint(34f, if (bad) red else blue, true))
+            c.drawText(norm(r).ifEmpty { "—" }, 830f, y, paint(28f, muted))
+        }
+        c.drawText("Изследвания", 60f, h - 50f, paint(30f, muted))
+        val dir = File(ctx.cacheDir, "report").apply { mkdirs() }
+        val f = File(dir, "izsledvane-${t.date}.png")
+        f.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        return f
+    }
+
+    /** Изследването като текст (за Viber, имейл). */
+    fun testText(t: LabTest, onlyBad: Boolean = false): String =
+        "${bg(t.date)} · ${t.lab} · ${Store.profile(t.profileId).name}\n" +
+            t.readings.filter { !onlyBad || it.status() == Status.LOW || it.status() == Status.HIGH }.joinToString("\n") { r ->
+                "${Markers.nameOf(r.markerId)}: ${r.text ?: fmt(r.value)} ${r.unit}".trim() +
+                    (if (r.status() == Status.HIGH) " ↑" else if (r.status() == Status.LOW) " ↓" else "") +
+                    norm(r).takeIf { it.isNotEmpty() }?.let { " (норма $it)" }.orEmpty()
+            }
+
+    fun shareText(ctx: Context, text: String) {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+        ctx.startActivity(Intent.createChooser(send, "Изпрати").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     fun shareImage(ctx: Context, f: File) {

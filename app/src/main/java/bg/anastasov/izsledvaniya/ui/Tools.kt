@@ -419,7 +419,7 @@ fun PanelsScreen() {
     val latest = Store.latest(pid)
     val yearAgo = LocalDate.now().minusYears(1).toString()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
-        ScreenTop("Пакети", "Какво да изследваш и какво вече имаш", Ico.LIST)
+        ScreenTop("Пакети", "Какво да изследваш и какво вече имаш", Ico.CUBE)
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Panels.all.forEachIndexed { i, p ->
                 val tracked = p.items.filter { it.ids.isNotEmpty() }

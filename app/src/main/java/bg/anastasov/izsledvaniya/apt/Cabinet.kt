@@ -36,7 +36,8 @@ fun CabinetScreen() {
     val owners = db.members.map { it.name }
     val cats = Categories.filter { c -> db.meds.any { it.cat == c } }
     val kinds = listOf(MedKind.SUPP to "Добавки", MedKind.HOMEO to "Хомеопатия").filter { (k, _) -> db.meds.any { it.kind == k } }
-    val shown = db.meds.filter { m ->
+    val takingN = db.meds.count { it.taking() }
+    val shown = db.meds.filter { !it.taking() }.filter { m ->
         when (filter) {
             "Всички" -> true
             "Лекарства" -> m.kind == MedKind.MED
@@ -76,6 +77,15 @@ fun CabinetScreen() {
         }
         if (groups.isEmpty()) item {
             T("Нищо в тази група.", 15.sp, C.mute, 600, Modifier.fillMaxWidth().padding(32.dp), TextAlign.Center)
+        }
+        if (takingN > 0) item(key = "taking") {
+            Card(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth(), radius = 18.dp, color = C.primarySoft,
+                pad = PaddingValues(horizontal = 14.dp, vertical = 12.dp), onClick = { a.tab = Tab.TAKING }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    T("${takingN} ${if (takingN == 1) "лекарство приемаш" else "приемаш"} – в „Приемам“", 14.sp, C.onPrimarySoft, 700, Modifier.weight(1f))
+                    Ico(Ic.CHEV, C.onPrimarySoft, 16.dp)
+                }
+            }
         }
         groups.forEach { (e, list) ->
             item(key = "h-$e") {

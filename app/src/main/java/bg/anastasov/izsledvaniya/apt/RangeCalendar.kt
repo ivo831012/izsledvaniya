@@ -30,29 +30,42 @@ fun parseDmy(s: String): String? = runCatching {
     LocalDate.of(if (p[2] < 100) 2000 + p[2] else p[2], p[1], p[0]).toString()
 }.getOrNull()
 
-/** Само пълна дата с 4-цифрена година – да не скача, докато се пише. */
-private fun full(t: String) = if (Regex("\\d{4}\\s*$").containsMatchIn(t)) parseDmy(t) else null
-
 /**
- * Периодът на прием: от – до. Докосваш първия ден, после последния – дните между тях се оцветяват.
- * Датите може и да се напишат. Празно „до“ = постоянно.
+ * Периодът на прием. Горе два бутона – „От“ и „До“: избираш кой сменяш, после докосваш ден в календара.
+ * След „От“ сам минава на „До“. „Постоянно“ = без край.
  */
 @Composable
 fun RangeCalendar(from: String, to: String, onChange: (String, String) -> Unit) {
     var month by remember { mutableStateOf(YearMonth.from(runCatching { LocalDate.parse(from) }.getOrDefault(LocalDate.now()))) }
-    // Какво чака следващото докосване: началото или края.
-    var pickingEnd by remember { mutableStateOf(false) }
-    var fromText by remember(from) { mutableStateOf(dmy(from)) }
-    var toText by remember(to) { mutableStateOf(dmy(to)) }
+    var target by remember { mutableStateOf("from") }
+    val today = LocalDate.now().toString()
 
     Column(Modifier.fillMaxWidth().animateContentSize()) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Field(fromText, { t -> fromText = t.take(10); full(t)?.let { iso -> onChange(iso, if (to.isNotEmpty() && to < iso) iso else to); month = YearMonth.from(LocalDate.parse(iso)) } },
-                "Приемам от", Modifier.weight(1f), hint = "дд.мм.гггг")
-            Field(toText, { t -> toText = t.take(10); if (t.isBlank()) onChange(from, "") else full(t)?.let { iso -> if (iso >= from) onChange(from, iso) } },
-                "До", Modifier.weight(1f), hint = "постоянно")
+            listOf("from" to ("От" to dmy(from)), "to" to ("До" to (if (to.isEmpty()) "постоянно" else dmy(to)))).forEach { (k, lv) ->
+                val on = target == k
+                Column(
+                    Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(if (on) C.primary else C.soft)
+                        .clickable(remember { MutableInteractionSource() }, null) {
+                            target = k
+                            val d = if (k == "to" && to.isNotEmpty()) to else from
+                            runCatching { month = YearMonth.from(LocalDate.parse(d)) }
+                        }.padding(horizontal = 14.dp, vertical = 10.dp)
+                ) {
+                    T(lv.first, 12.sp, if (on) C.onPrimary else C.mute, 700)
+                    T(lv.second, 17.sp, if (on) C.onPrimary else C.ink, 800)
+                }
+            }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip("Постоянно", to.isEmpty()) { onChange(from, ""); target = "from" }
+            listOf(7 to "7 дни", 30 to "1 мес.", 90 to "3 мес.").forEach { (n, t) ->
+                val end = runCatching { LocalDate.parse(from).plusDays(n - 1L).toString() }.getOrDefault("")
+                Chip(t, to == end) { onChange(from, end) }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
         Card(Modifier.fillMaxWidth(), pad = PaddingValues(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 RoundBtn(Ic.BACK, size = 36.dp) { month = month.minusMonths(1) }
@@ -61,11 +74,8 @@ fun RangeCalendar(from: String, to: String, onChange: (String, String) -> Unit) 
             }
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth()) { WeekShort.forEach { T(it, 12.sp, C.mute, 700, Modifier.weight(1f), align = TextAlign.Center) } }
-            val first = month.atDay(1)
-            val lead = first.dayOfWeek.value - 1
-            val cells = lead + month.lengthOfMonth()
-            val rows = (cells + 6) / 7
-            val today = LocalDate.now().toString()
+            val lead = month.atDay(1).dayOfWeek.value - 1
+            val rows = (lead + month.lengthOfMonth() + 6) / 7
             for (r in 0 until rows) {
                 Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
                     for (c in 0 until 7) {
@@ -74,28 +84,27 @@ fun RangeCalendar(from: String, to: String, onChange: (String, String) -> Unit) 
                         val d = month.atDay(i + 1).toString()
                         val isFrom = d == from
                         val isTo = d == to
-                        val inside = from.isNotEmpty() && d > from && (if (to.isEmpty()) d <= today else d < to)
-                        val open = to.isEmpty() && d > from && d > today
-                        // Лентата на периода: от началото до края (или до днес, ако е постоянно).
+                        val end = if (to.isEmpty()) today else to
+                        val inside = d > from && d < end || (to.isEmpty() && d == today && d > from)
                         val band = when {
-                            isFrom && (to.isNotEmpty() && to != from || to.isEmpty()) -> RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp)
+                            isFrom && end > from -> RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp)
                             isTo && from != to -> RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp)
                             else -> RoundedCornerShape(0.dp)
                         }
                         Box(
                             Modifier.weight(1f).height(40.dp)
-                                .background(if (inside || (isFrom && to != from) || (isTo && from != to)) C.primarySoft else Color.Transparent, band)
+                                .background(if (inside || (isFrom && end > from) || (isTo && from != to)) C.primarySoft else Color.Transparent, band)
                                 .clickable(remember { MutableInteractionSource() }, null) {
-                                    if (!pickingEnd) { onChange(d, ""); pickingEnd = true }
-                                    else { if (d >= from) onChange(from, d) else onChange(d, ""); pickingEnd = d < from }
+                                    if (target == "from") {
+                                        onChange(d, if (to.isNotEmpty() && to < d) "" else to); target = "to"
+                                    } else {
+                                        if (d >= from) onChange(from, d) else { onChange(d, ""); target = "to" }
+                                    }
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            Box(
-                                Modifier.size(36.dp).clip(CircleShape).background(if (isFrom || isTo) C.primary else Color.Transparent),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                T("${i + 1}", 14.sp, when { isFrom || isTo -> C.onPrimary; open -> C.mute.copy(alpha = 0.6f); d == today -> C.primaryText; else -> C.ink },
+                            Box(Modifier.size(36.dp).clip(CircleShape).background(if (isFrom || isTo) C.primary else Color.Transparent), contentAlignment = Alignment.Center) {
+                                T("${i + 1}", 14.sp, when { isFrom || isTo -> C.onPrimary; d == today -> C.primaryText; d > today && to.isEmpty() && d > from -> C.mute; else -> C.ink },
                                     if (isFrom || isTo || d == today) 800 else 600)
                             }
                         }
@@ -103,13 +112,7 @@ fun RangeCalendar(from: String, to: String, onChange: (String, String) -> Unit) 
                 }
             }
             Spacer(Modifier.height(8.dp))
-            T(
-                when {
-                    pickingEnd -> "Сега докосни последния ден (или остави „постоянно“)"
-                    to.isEmpty() -> "От ${dmy(from)} – постоянно. Докосни ден, за да започнеш отначало."
-                    else -> "От ${dmy(from)} до ${dmy(to)} · ${java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(from), LocalDate.parse(to)) + 1} дни"
-                }, 12.sp, C.mute, 600
-            )
+            T(if (target == "from") "Докосни деня, от който го приемаш" else "Докосни последния ден – или остави „постоянно“", 12.sp, C.mute, 600)
         }
     }
 }

@@ -93,7 +93,7 @@ fun MedCalendarScreen() {
     val lanesInMonth = data.lanes.filter { l -> !l.start.isAfter(month.atEndOfMonth()) && (l.end == null || !l.end.isBefore(month.atDay(1))) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        ScreenTop("Календар на приема", "Какво кога си пил и изследванията", Ico.PILL)
+        ScreenTop("Календар на приема", "Какво кога си пил и изследванията", Ico.CAL)
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (Store.profiles.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Store.profiles.forEach { p -> Pill(p.name, p.id == pid, { pid = p.id; picked = null }) }

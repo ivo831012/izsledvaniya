@@ -132,6 +132,7 @@ private fun Root(bottomBar: @Composable () -> Unit) {
                 ) { t ->
                     when (t) {
                         Tab.CABINET -> CabinetScreen()
+                        Tab.TAKING -> TakingScreen()
                         Tab.TODAY -> TodayScreen()
                         Tab.MORE -> MoreScreen()
                     }

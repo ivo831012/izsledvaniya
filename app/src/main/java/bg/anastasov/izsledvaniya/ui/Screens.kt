@@ -1,5 +1,7 @@
 package bg.anastasov.izsledvaniya.ui
 
+import androidx.compose.foundation.horizontalScroll
+
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -206,6 +208,21 @@ fun ResultsScreen() {
     }
 }
 
+/** Бутон „Сподели“ и под него възможностите. */
+@Composable
+fun ShareChoices(modifier: Modifier, options: List<Pair<String, (android.content.Context) -> Unit>>) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var open by remember { mutableStateOf(false) }
+    Column(modifier.fillMaxWidth().animateContentSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.clip(CircleShape).background(C.blueSoft).tap { open = !open }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Ico.SHARE, C.blueText, 16.dp); T("  Сподели", 14.sp, 700, C.blueText)
+        }
+        if (open) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            options.forEach { (label, act) -> Pill(label, false, { runCatching { act(ctx) }.onFailure { Ui.toast = "Не успях да го подготвя" }; open = false }) }
+        }
+    }
+}
+
 /** Откъде е изследването: иконка и надпис. */
 fun sourceOf(src: String): Pair<String, String> = when (src) {
     "Сайт" -> Ico.GLOBE to "От сайта на лабораторията"
@@ -245,6 +262,11 @@ fun TestScreen(id: String) {
             RoundButton(Ico.TRASH, "Изтрий", { confirm = true }, fg = C.redText)
         })
         SourceLine(t.source, t.added, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp))
+        ShareChoices(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp), listOf(
+            "Картинка" to { c: android.content.Context -> bg.anastasov.izsledvaniya.data.Report.shareImage(c, bg.anastasov.izsledvaniya.data.Report.testImage(c, t)) },
+            "Само извън нормата" to { c: android.content.Context -> bg.anastasov.izsledvaniya.data.Report.shareImage(c, bg.anastasov.izsledvaniya.data.Report.testImage(c, t, onlyBad = true)) },
+            "Текст" to { c: android.content.Context -> bg.anastasov.izsledvaniya.data.Report.shareText(c, bg.anastasov.izsledvaniya.data.Report.testText(t)) },
+        ))
         if (confirm) {
             Row(
                 Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.redSoft).padding(14.dp),

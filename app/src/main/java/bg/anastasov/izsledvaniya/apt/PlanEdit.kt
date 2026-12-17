@@ -24,8 +24,9 @@ fun PlanScreen(id: Long) {
     var amount by remember { mutableIntStateOf(m.plan?.amount ?: 1) }
     var newTime by remember { mutableIntStateOf(20 * 60) }
     // Период на прием: от коя дата (по подразбиране днес) и до коя (празно = постоянно).
-    var from by remember { mutableStateOf(m.plan?.from?.takeIf { it.isNotEmpty() } ?: java.time.LocalDate.now().toString()) }
-    var to by remember { mutableStateOf(m.plan?.to ?: "") }
+    // Периодът се сменя в картата на лекарството; тук само се пази.
+    val from = m.plan?.from?.takeIf { it.isNotEmpty() } ?: java.time.LocalDate.now().toString()
+    val to = m.plan?.to ?: ""
 
     Column(Modifier.fillMaxSize().background(C.bg)) {
         Row(Modifier.statusBarsPadding().padding(16.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -86,17 +87,6 @@ fun PlanScreen(id: Long) {
             }
 
             Spacer(Modifier.height(22.dp))
-            Label("Период на прием")
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                Chip("Постоянно", to.isEmpty()) { to = "" }
-                listOf(7 to "7 дни", 14 to "2 седм.", 30 to "1 мес.", 90 to "3 мес.").forEach { (n, t) ->
-                    val end = java.time.LocalDate.parse(from).plusDays(n - 1L).toString()
-                    Chip(t, to == end) { to = end }
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            RangeCalendar(from, to) { f, t -> from = f; to = t }
             Spacer(Modifier.height(22.dp))
             Label("По колко наведнъж")
             Spacer(Modifier.height(10.dp))
@@ -109,7 +99,7 @@ fun PlanScreen(id: Long) {
             Spacer(Modifier.height(24.dp))
             if (m.plan != null) {
                 Btn("Спри напомнянето", Modifier.fillMaxWidth(), Kind.DANGER) {
-                    a.saveMed(m.copy(plan = null)); a.back(); a.say("Напомнянето е спряно")
+                    a.saveMed(m.copy(plan = m.plan?.copy(times = emptyList()))); a.back(); a.say("Напомнянето е спряно")
                 }
                 Spacer(Modifier.height(16.dp))
             }

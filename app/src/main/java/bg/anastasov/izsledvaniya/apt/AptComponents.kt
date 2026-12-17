@@ -343,7 +343,10 @@ fun planLine(m: Med): String {
     val days = Integer.bitCount(p.days and 127)
     return listOfNotNull(
         "от ${dmy(from)}" + (if (p.to.isNotEmpty()) " до ${dmy(p.to)}" else ""),
-        "${p.amount} ${m.form.unit} × ${p.times.size} на ден" + (if (days in 1..6) " ($days дни седм.)" else ""),
+        if (p.times.isEmpty()) "без напомняне" else "${p.amount} ${m.form.unit} × ${p.times.size} на ден" + (if (days in 1..6) " ($days дни седм.)" else ""),
         m.strength.takeIf { it.isNotBlank() }
     ).joinToString(" · ")
 }
+
+/** Приема се сега: има период, който не е свършил. */
+fun Med.taking(today: String = java.time.LocalDate.now().toString()) = plan?.let { it.to.isEmpty() || it.to >= today } == true

@@ -1,5 +1,9 @@
 package bg.anastasov.izsledvaniya.ui
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.animation.animateContentSize
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -78,37 +82,8 @@ fun HomeScreen() {
 
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            // Blue header with the last test.
-            Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)).background(C.sky)
-                    .statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 22.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    T(if (last != null) "ПОСЛЕДНО ИЗСЛЕДВАНЕ" else "ИЗСЛЕДВАНИЯ", 13.sp, 700, C.ink, Modifier.weight(1f), spacing = 1.sp)
-                    if (last != null) Box(Modifier.clip(CircleShape).background(C.ink).padding(horizontal = 12.dp, vertical = 6.dp)) { T(last.lab, 13.sp, 700, C.paper) }
-                    Spacer(Modifier.size(8.dp))
-                    // Календарът на приема – бързо.
-                    Box(Modifier.size(32.dp).clip(CircleShape).tap { Ui.go(Screen.MedCal) }, contentAlignment = Alignment.Center) { Icon(Ico.CAL, C.ink, 22.dp, 1.8f) }
-                    Box(Modifier.size(32.dp).clip(CircleShape).tap { Ui.go(Screen.Settings) }, contentAlignment = Alignment.Center) { Icon(Ico.GEAR, C.ink, 22.dp, 1.8f) }
-                }
-                if (!person?.blood.isNullOrBlank()) Row(Modifier.padding(top = 8.dp)) { BloodBadge(person!!.blood, dark = true) }
-                T(if (last != null) dateShort(last.date) else "Здравей", 52.sp, 900, C.ink, Modifier.padding(top = 8.dp, bottom = 2.dp), line = 54.sp, spacing = (-1).sp)
-                val bad = sums.sumOf { it.bad.size }
-                val count = Store.latest(pid).size
-                T(
-                    if (last != null) "$count показателя · " + (if (bad == 0) "всичко е в норма" else "$bad за внимание") + (if (Store.profiles.size > 1) " · ${person?.name}" else "")
-                    else "Снимай картончето от лабораторията и започваме",
-                    15.sp, 500, C.ink
-                )
-                if (last != null) Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(Modifier.clip(CircleShape).background(C.ink).tap { Ui.tab(Screen.Results) }.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Ico.CHART, C.paper, 16.dp); T("  Всички резултати (${tests.size})", 13.sp, 700, C.paper)
-                    }
-                    Row(Modifier.clip(CircleShape).background(C.ink.copy(alpha = 0.12f)).tap { Ui.go(Screen.Summary) }.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Ico.SUMMARY, C.ink, 16.dp); T("  Обобщение", 13.sp, 700, C.ink)
-                    }
-                }
-            }
+            // Синята плочка (вариант В): човекът, лекарствата за днес за отмятане и бързите бутони.
+            HomeTile(pid)
 
             UpdateCard(Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp))
 
@@ -136,7 +111,6 @@ fun HomeScreen() {
                 EmptyHome()
             } else {
                 SearchBar(Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp))
-                // Една карта: личният лекар + обобщението (без повторения).
                 DoctorCard(pid, Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp))
                 Favorites(pid)
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 10.dp), verticalAlignment = Alignment.Bottom) {
@@ -321,6 +295,124 @@ private fun Favorites(pid: String) {
                     if (last.unit.isNotEmpty()) T(" " + last.unit, 11.sp, 500, C.muted, Modifier.padding(bottom = 3.dp), maxLines = 1)
                 }
                 Sparkline(hist.filter { it.first.text == null }.takeLast(8).map { it.first.value }, bad, Modifier.padding(top = 8.dp).fillMaxWidth().height(34.dp))
+            }
+        }
+    }
+}
+
+
+/** Една доза за днес в синята плочка. */
+private class DoseItem(val medId: Long, val slot: Long, val name: String, val time: String, val sub: String, val done: Boolean, val kind: bg.anastasov.izsledvaniya.apt.MedKind)
+
+@Composable
+private fun HomeTile(pid: String) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val apt = androidx.compose.runtime.remember { bg.anastasov.izsledvaniya.apt.Apt.state(ctx) }
+    var people by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var all by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val person = Store.profile(pid)
+    val main = Store.profiles.firstOrNull()?.id
+    val today = java.time.LocalDate.now()
+    // Дозите по график за днес – само за този човек (общите се броят към основния).
+    val db = apt.db
+    val mine = db.meds.filter { m -> m.plan != null && (m.owner == pid || (m.owner.isEmpty() && pid == main)) }
+    val doses = bg.anastasov.izsledvaniya.apt.Slots.day(db.copy(meds = mine), today).map { d ->
+        val t = bg.anastasov.izsledvaniya.apt.Slots.time(d.slot)
+        val taken = bg.anastasov.izsledvaniya.apt.Slots.taken(db, d.med.id, d.slot)
+        DoseItem(d.med.id, d.slot, d.med.name, "%d:%02d".format(t.hour, t.minute),
+            listOf("${d.amount} ${d.med.form.unit}", d.med.strength).filter { it.isNotBlank() }.joinToString(" · "), taken != null, d.med.kind)
+    }
+    val done = doses.count { it.done }
+    val days = listOf("Понеделник", "Вторник", "Сряда", "Четвъртък", "Петък", "Събота", "Неделя")
+    val months = listOf("януари", "февруари", "март", "април", "май", "юни", "юли", "август", "септември", "октомври", "ноември", "декември")
+
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)).background(C.sky)
+            .statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 22.dp)
+            .animateContentSize()
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.22f)).tap { people = !people }.padding(start = 5.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(Modifier.size(34.dp).clip(CircleShape).background(C.ink), contentAlignment = Alignment.Center) {
+                    T(person.name.trim().take(1).uppercase(), 15.sp, 800, C.paper)
+                }
+                T(person.name.trim().split(" ").first().take(14), 15.sp, 700, C.ink, Modifier.padding(start = 10.dp, end = 4.dp), maxLines = 1)
+                if (Store.profiles.size > 1) Icon(Ico.DOWN, C.ink, 16.dp, 2.4f)
+            }
+            Spacer(Modifier.weight(1f))
+            Box(Modifier.size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.22f)).tap { Ui.go(Screen.MedCal) }, contentAlignment = Alignment.Center) { Icon(Ico.CAL, C.ink, 21.dp) }
+            Spacer(Modifier.width(10.dp))
+            Box(Modifier.size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.22f)).tap { Ui.go(Screen.Settings) }, contentAlignment = Alignment.Center) { Icon(Ico.GEAR, C.ink, 21.dp) }
+        }
+        if (people && Store.profiles.size > 1) Column(Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.card)) {
+            Store.profiles.forEach { p ->
+                Row(Modifier.fillMaxWidth().tap { Store.current.value = p.id; Store.save(); people = false }.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    T(p.name, 15.sp, if (p.id == pid) 900 else 600, C.ink, Modifier.weight(1f), maxLines = 1)
+                    if (p.id == pid) Icon(Ico.CHECK, C.blueText, 16.dp)
+                }
+            }
+        }
+
+        T(if (doses.isEmpty()) "${days[today.dayOfWeek.value - 1].uppercase()}, ${today.dayOfMonth} ${months[today.monthValue - 1].uppercase()}" else "ЛЕКАРСТВА ДНЕС",
+            13.sp, 800, C.ink, Modifier.padding(top = 22.dp), spacing = 1.sp)
+        T(when {
+            doses.isEmpty() -> "Днес"
+            done == doses.size -> "Всичко е изпито"
+            else -> "$done от ${doses.size} изпити"
+        }, 44.sp, 900, C.ink, Modifier.padding(top = 2.dp), line = 48.sp, spacing = (-1).sp)
+
+        if (doses.isEmpty()) {
+            Row(
+                Modifier.padding(top = 14.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.card).tap { Ui.tab(Screen.Apteka) }.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Ico.PILL, C.blueText, 20.dp)
+                T("  Няма лекарства по график. Добави напомняне в аптечката.", 14.sp, 600, C.ink, Modifier.weight(1f), line = 19.sp)
+            }
+        } else Column(Modifier.padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val shown = if (all) doses else doses.sortedBy { it.done }.take(4).sortedBy { it.slot }
+            shown.forEach { d ->
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.card)
+                        .tap(scaleTo = 0.98f) { if (d.done) apt.undoTake(d.medId, d.slot) else apt.take(d.medId, d.slot) }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Кръгче за отмятане – в цвета на вида.
+                    val kc = when (d.kind) {
+                        bg.anastasov.izsledvaniya.apt.MedKind.SUPP -> Color(0xFF17784B)
+                        bg.anastasov.izsledvaniya.apt.MedKind.HOMEO -> Color(0xFF6A4BC4)
+                        else -> C.blueText
+                    }
+                    Box(
+                        Modifier.size(28.dp).clip(CircleShape).background(if (d.done) kc else Color.Transparent).border(2.dp, kc, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) { if (d.done) Icon(Ico.CHECK, Color.White, 16.dp, 3f) }
+                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                        T(d.name, 15.sp, 800, if (d.done) C.muted else C.ink, maxLines = 1)
+                        T(d.sub, 12.sp, 500, C.muted, maxLines = 1)
+                    }
+                    T(d.time, 15.sp, 900, if (d.done) C.muted else C.ink)
+                }
+            }
+            if (doses.size > 4) T(if (all) "По-малко" else "Още ${doses.size - 4}", 13.sp, 800, C.ink, Modifier.align(Alignment.CenterHorizontally).tap { all = !all }.padding(6.dp))
+        }
+
+        // Бързите бутони – четири еднакви.
+        Row(Modifier.padding(top = 16.dp).fillMaxWidth()) {
+            listOf(
+                Triple(Ico.CHART, "Резултати") { Ui.tab(Screen.Results) },
+                Triple(Ico.SUMMARY, "Обобщение") { Ui.go(Screen.Summary) },
+                Triple(Ico.CAL, "Календар") { Ui.go(Screen.MedCal) },
+                Triple(Ico.KIT, "Аптечка") { Ui.tab(Screen.Apteka) },
+            ).forEach { (ic, label, go) ->
+                Column(Modifier.weight(1f).tap(onClick = go), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.size(56.dp).clip(RoundedCornerShape(18.dp)).background(C.ink), contentAlignment = Alignment.Center) { Icon(ic, C.paper, 22.dp) }
+                    T(label, 12.sp, 800, C.ink, Modifier.padding(top = 6.dp), maxLines = 1)
+                }
             }
         }
     }

@@ -159,41 +159,7 @@ fun SettingsScreen() {
                 }
             }
 
-            T("Картончета", 18.sp, 900, C.ink, Modifier.padding(top = 12.dp))
-            val slips = Store.slips.filter { it.profileId == Store.current.value }.sortedByDescending { it.added }
-            if (slips.isEmpty()) T("Тук ще са картончетата, от които си взимал резултати — за да ги отвориш пак.", 14.sp, 500, C.muted, line = 20.sp)
-            val glabSlips = slips.filter { bg.anastasov.izsledvaniya.data.GLab.handles(bg.anastasov.izsledvaniya.data.Labs.portal(it.lab)) && !it.badLogin }
-            if (glabSlips.size > 1) {
-                val scopeAll = rememberCoroutineScope(); val ctxAll = LocalContext.current
-                BigButton("Вземи от всички картончета (${glabSlips.size})", Ico.DOWN, onClick = {
-                    scopeAll.launch {
-                        val (ok, bad) = bg.anastasov.izsledvaniya.data.GLab.importAll(ctxAll, Store.current.value) { Ui.busy = it }
-                        Ui.busy = null
-                        Ui.toast = (if (ok == 0) "Няма нови резултати" else "Внесох $ok изследвания") + if (bad > 0) " · $bad картончета вече не важат" else ""
-                    }
-                }, bg = C.blueSoft, fg = C.blueText)
-            }
-            slips.forEach { s ->
-                val shape = RoundedCornerShape(18.dp)
-                Row(
-                    Modifier.fillMaxWidth().soft(shape).clip(shape).background(C.card).padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        T(s.lab, 16.sp, 700, C.ink)
-                        T(s.user.ifEmpty { "без потребител" } + (if (s.badLogin) " · входът не минава" else "") + " · " + dateBg(java.time.Instant.ofEpochMilli(s.added).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()),
-                            13.sp, 500, if (s.badLogin) C.redText else C.muted, maxLines = 1)
-                    }
-                    if (bg.anastasov.izsledvaniya.data.GLab.handles(bg.anastasov.izsledvaniya.data.Labs.portal(s.lab)))
-                        Box(Modifier.height(40.dp).clip(CircleShape).background(C.blueSoft).tap { Ui.go(Screen.LabHistory(s.id)) }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                            T("Всички", 14.sp, 700, C.blueText)
-                        }
-                    Box(Modifier.height(40.dp).clip(CircleShape).background(C.ink).tap { Ui.go(Screen.Browser(s.lab, s.user, s.pass, s.id)) }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-                        T("Отвори", 14.sp, 700, C.paper)
-                    }
-                    Box(Modifier.size(40.dp).clip(CircleShape).tap { Store.deleteSlip(s.id) }, contentAlignment = Alignment.Center) { Icon(Ico.TRASH, C.muted, 18.dp) }
-                }
-            }
+            // Картончетата не се показват тук – пазят се тихо за автоматичното теглене на резултати.
 
             T("Поверителност", 18.sp, 900, C.ink, Modifier.padding(top = 12.dp))
             T("Резултатите, паролите и снимките остават само на този телефон. Текстът се разпознава на самия телефон. Няма проследяване.", 14.sp, 500, C.muted, line = 20.sp)

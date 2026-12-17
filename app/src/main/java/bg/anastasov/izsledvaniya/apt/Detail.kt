@@ -133,14 +133,17 @@ fun DetailScreen(id: Long) {
                     if (m.note.isNotEmpty()) InfoRow("Бележка", m.note, last = true)
                 }
 
+                // Прием: дали го взимаш и в какъв период – отделно от напомнянето.
                 Spacer(Modifier.height(16.dp))
+                IntakeCard(m)
+                Spacer(Modifier.height(12.dp))
                 Card(Modifier.fillMaxWidth(), onClick = { a.open(Screen.PlanEdit(m.id)) }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Tile(C.onPrimarySoft, C.primarySoft, icon = Ic.BELL)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             val p = m.plan
-                            if (p == null) {
+                            if (p == null || p.times.isEmpty()) {
                                 T("Напомняне за прием", 15.sp, C.ink, 700)
                                 T("Ще звъня в часа, в който трябва да се пие", 12.sp, C.mute, 600)
                             } else {
@@ -220,6 +223,38 @@ fun DetailScreen(id: Long) {
             }
             Spacer(Modifier.height(10.dp))
             Btn("Остави го", Modifier.fillMaxWidth(), Kind.GHOST, height = 40.dp) { confirm = false }
+        }
+    }
+}
+
+/** „Приемам го“ – от кога до кога (без напомняне също се брои в изследванията). */
+@Composable
+private fun IntakeCard(m: Med) {
+    val a = LocalApp.current
+    var open by remember(m.id) { mutableStateOf(false) }
+    val p = m.plan
+    val today = java.time.LocalDate.now().toString()
+    Card(Modifier.fillMaxWidth().animateContentSize()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val (kf, kb) = kindColors(m.kind)
+            Tile(kf, kb, icon = Ic.CAL)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                T(if (p == null) "Не го приемам" else if (p.to.isNotEmpty() && p.to < today) "Приемах го" else "Приемам го", 15.sp, C.ink, 700)
+                T(if (p == null) "Само го пазя в аптечката" else "от ${dmy(p.from.ifEmpty { today })}" + (if (p.to.isNotEmpty()) " до ${dmy(p.to)}" else " · постоянно"), 12.sp, C.mute, 600)
+            }
+            if (p == null) Btn("Приемам го", kind = Kind.PRIMARY, height = 40.dp) {
+                a.saveMed(m.copy(plan = Plan(emptyList(), 127, 1, today, ""))); open = true
+            } else Btn(if (open) "Готово" else "Смени", kind = Kind.SOFT, height = 40.dp) { open = !open }
+        }
+        if (p != null && open) {
+            Spacer(Modifier.height(12.dp))
+            RangeCalendar(p.from.ifEmpty { today }, p.to) { f, t -> a.saveMed(m.copy(plan = p.copy(from = f, to = t))) }
+            Spacer(Modifier.height(10.dp))
+            Btn("Вече не го приемам", Modifier.fillMaxWidth(), Kind.GHOST, height = 40.dp) {
+                a.saveMed(m.copy(plan = p.copy(to = today)))
+                open = false
+            }
         }
     }
 }

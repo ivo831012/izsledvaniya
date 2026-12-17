@@ -115,7 +115,7 @@ fun DoctorScreen() {
     val pid = Store.current.value
     val list = todos(pid)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        ScreenTop("Личният ти лекар", Store.profile(pid).name + " · " + dateBg(LocalDate.now().toString()), Ico.STETH)
+        ScreenTop("Личният ти лекар", Store.profile(pid).name + " · " + dateBg(LocalDate.now().toString()), Ico.DOCTOR)
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             T("СЕГА", 12.sp, 700, C.muted, spacing = 1.sp)
             if (list.isEmpty()) T("Нищо спешно. Продължавай така – и попълвай навиците веднъж месечно.", 15.sp, 500, C.muted)
@@ -205,7 +205,7 @@ fun NextTestsScreen() {
     var counter by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            ScreenTop("Следващото изследване", if (list.isEmpty()) "Засега нищо не е наложително" else "${list.size} показателя", Ico.LIST)
+            ScreenTop("Следващото изследване", if (list.isEmpty()) "Засега нищо не е наложително" else "${list.size} показателя", Ico.FLASK)
             Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (list.isEmpty()) T("Няма показатели, които да чакат повторно изследване. Профилактиката е в Инструменти.", 15.sp, 500, C.muted)
                 list.forEachIndexed { i, it ->
@@ -297,7 +297,7 @@ fun TriageScreen() {
     var open by remember { mutableStateOf<String?>(null) }
     val ctx = LocalContext.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        ScreenTop("Какво да правя при…", "Кога вкъщи, кога при лекар, кога 112", Ico.SHIELD)
+        ScreenTop("Какво да правя при…", "Кога вкъщи, кога при лекар, кога 112", Ico.ALERT)
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             BigButton("Обади се на 112", null, { runCatching { ctx.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:112"))) } }, Modifier.fillMaxWidth())
             Triage.topics.forEachIndexed { i, t ->
