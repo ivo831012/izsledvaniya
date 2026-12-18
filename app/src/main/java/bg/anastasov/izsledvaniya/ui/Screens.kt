@@ -45,13 +45,15 @@ import bg.anastasov.izsledvaniya.data.Store
 import bg.anastasov.izsledvaniya.data.Sys
 import bg.anastasov.izsledvaniya.data.status
 
-/** One system up close: every marker on its range, the history of one, and what it means. */
+/** One system up close: the latest value of every marker (with its date), every test over time, sharing. */
 @Composable
 fun SystemScreen(sys: Sys) {
     val pid = Store.current.value
     val sum = summaries(pid).firstOrNull { it.sys == sys }
     val readings = sum?.readings.orEmpty().sortedBy { (r, _) -> if (r.status() == Status.LOW || r.status() == Status.HIGH) 0 else 1 }
+    val hist = remember(pid, sys, Store.tests.size) { bg.anastasov.izsledvaniya.data.Report.sysHistory(pid, sys) }
     var focus by remember(sys) { mutableStateOf(readings.firstOrNull()?.first?.markerId) }
+    var all by remember(sys) { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
         ScreenTop(
@@ -59,17 +61,76 @@ fun SystemScreen(sys: Sys) {
             if (sum == null) "Няма данни" else if (sum.isBad) "${sum.bad.size} от ${readings.size} за внимание" else "Всичко е в норма",
             Ico.forSys(sys.icon), sum?.isBad == true
         )
+        if (readings.isNotEmpty()) ShareChoices(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp), listOf(
+            "Последните – картинка" to { c: android.content.Context -> bg.anastasov.izsledvaniya.data.Report.shareImage(c, bg.anastasov.izsledvaniya.data.Report.sysLatestImage(c, pid, sys)) },
+            "Всички – таблица" to { c: android.content.Context -> bg.anastasov.izsledvaniya.data.Report.shareImage(c, bg.anastasov.izsledvaniya.data.Report.sysTableImage(c, pid, sys)) },
+            "Текст" to { c: android.content.Context -> bg.anastasov.izsledvaniya.data.Report.shareText(c, bg.anastasov.izsledvaniya.data.Report.sysText(pid, sys)) },
+        ))
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            readings.forEachIndexed { i, (r, _) -> RangeCard(r, Modifier.appear(i)) { Ui.go(Screen.Marker(r.markerId)) } }
+            if (readings.isNotEmpty()) {
+                SectionTitle("Последни стойности", sum?.lastDate?.let { "последно изследване ${dateBg(it)}" } ?: "")
+                readings.forEachIndexed { i, (r, t) ->
+                    RangeCard(r, Modifier.appear(i), caption = "${dateBg(t.date)}${if (t.lab.isNotBlank()) " · " + t.lab else ""}") { Ui.go(Screen.Marker(r.markerId)) }
+                }
+            }
             focus?.let { id ->
-                val hist = Store.history(pid, id)
-                if (hist.isNotEmpty()) {
+                val h = Store.history(pid, id)
+                if (h.isNotEmpty()) {
                     // A chart only makes sense for numbers, not for "отрицателен".
-                    if (hist.any { it.first.text == null || it.first.text!!.any { c -> c.isDigit() } }) HistoryCard(Markers.nameOf(id), hist)
-                    MeaningCard(Markers.nameOf(id), hist.last().first, hist)
+                    if (h.any { it.first.text == null || it.first.text!!.any { c -> c.isDigit() } }) HistoryCard(Markers.nameOf(id), h)
+                    MeaningCard(Markers.nameOf(id), h.last().first, h)
+                }
+            }
+            if (hist.isNotEmpty()) {
+                SectionTitle("Всички изследвания", if (hist.size == 1) "1 изследване" else "${hist.size} изследвания")
+                val shown = if (all || hist.size <= 6) hist else hist.take(6)
+                shown.forEachIndexed { i, (t, rs) -> SysTestCard(t, rs, Modifier.appear(i)) }
+                if (hist.size > 6) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Pill(if (all) "По-малко" else "Още ${hist.size - 6}", false, { all = !all })
                 }
             }
             Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(title: String, sub: String) {
+    Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp), verticalAlignment = Alignment.Bottom) {
+        T(title, 20.sp, 900, C.ink, Modifier.weight(1f))
+        if (sub.isNotEmpty()) T(sub, 12.sp, 700, C.blueText, maxLines = 1)
+    }
+}
+
+/** Едно изследване в историята на системата: дата, лаборатория и стойностите само от тази система. */
+@Composable
+private fun SysTestCard(t: LabTest, rs: List<Reading>, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(18.dp)
+    val bad = rs.count { it.status() == Status.LOW || it.status() == Status.HIGH }
+    Column(
+        modifier.fillMaxWidth().soft(shape).clip(shape).background(C.card).tap(scaleTo = 0.98f) { Ui.go(Screen.Test(t.id)) }
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                T(dateBg(t.date), 18.sp, 900, C.ink)
+                T(t.lab.ifBlank { "Без лаборатория" }, 13.sp, 500, C.muted, maxLines = 1)
+            }
+            Box(Modifier.clip(CircleShape).background(if (bad > 0) C.redSoft else C.blueSoft).padding(horizontal = 12.dp, vertical = 6.dp)) {
+                T(if (bad > 0) "$bad за внимание" else "В норма", 12.sp, 700, if (bad > 0) C.redText else C.blueText)
+            }
+        }
+        Box(Modifier.padding(vertical = 10.dp).fillMaxWidth().height(1.dp).background(C.line))
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            rs.forEach { r ->
+                val st = r.status()
+                val b = st == Status.LOW || st == Status.HIGH
+                Row(verticalAlignment = Alignment.Bottom) {
+                    T(Markers.nameOf(r.markerId), 14.sp, 600, C.ink, Modifier.weight(1f), maxLines = 1)
+                    T((r.text ?: fmt(r.value)) + (if (st == Status.HIGH) " ↑" else if (st == Status.LOW) " ↓" else ""), 15.sp, 900, if (b) C.redText else C.blueText, maxLines = 1)
+                    if (r.unit.isNotEmpty()) T(" " + r.unit, 11.sp, 500, C.muted, Modifier.padding(bottom = 1.dp), maxLines = 1)
+                }
+            }
         }
     }
 }

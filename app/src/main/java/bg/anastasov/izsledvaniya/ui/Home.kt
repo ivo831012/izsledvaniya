@@ -51,6 +51,8 @@ class SysSummary(val sys: Sys, val readings: List<Pair<Reading, LabTest>>) {
         else -> "$okCount от $known в норма"
     }
     val score: String get() = if (isBad) "!" else "$okCount/$known"
+    /** Датата на най-новото изследване в тази система – показаното е последният резултат. */
+    val lastDate: String get() = readings.maxOfOrNull { it.second.date } ?: ""
 }
 
 fun summaries(profileId: String): List<SysSummary> {
@@ -61,22 +63,10 @@ fun summaries(profileId: String): List<SysSummary> {
     }.sortedBy { if (it.isBad) 0 else 1 }
 }
 
-private fun ago(ms: Long): String {
-    val min = ((System.currentTimeMillis() - ms) / 60000).coerceAtLeast(0)
-    return when {
-        min < 1 -> "току-що"
-        min < 60 -> "преди $min мин"
-        min < 60 * 24 -> "преди ${min / 60} ч"
-        else -> "преди ${min / 60 / 24} дни"
-    }
-}
-
 @Composable
 fun HomeScreen() {
     val pid = Store.current.value
     val tests = Store.testsOf(pid)
-    val last = tests.firstOrNull()
-    val newest = Store.tests.filter { it.profileId == pid }.maxByOrNull { it.added }
     val sums = summaries(pid)
     val person = Store.profiles.firstOrNull { it.id == pid }
 
@@ -87,37 +77,18 @@ fun HomeScreen() {
 
             UpdateCard(Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp))
 
-            if (newest != null && System.currentTimeMillis() - newest.added < 3L * 24 * 3600 * 1000) {
-                val shape = RoundedCornerShape(18.dp)
-                Row(
-                    Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp).fillMaxWidth().soft(shape).clip(shape).background(C.card)
-                        .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp).appear(0),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Box(Modifier.size(10.dp).clip(CircleShape).background(C.red))
-                    Column(Modifier.weight(1f)) {
-                        T("Нови резултати", 15.sp, 700, C.ink)
-                        T("${newest.lab} · ${if (newest.source == "Сайт") "свалени" else "добавени"} ${ago(newest.added)}", 12.sp, 500, C.muted)
-                        val what = androidx.compose.runtime.remember(newest.id) { newsInWords(newest) }
-                        if (what.isNotEmpty()) T(what, 13.sp, 700, C.ink, Modifier.padding(top = 4.dp), line = 18.sp)
-                    }
-                    Box(Modifier.clip(CircleShape).background(C.ink).tap { Ui.go(Screen.Test(newest.id)) }.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                        T("Отвори", 14.sp, 700, C.paper)
-                    }
-                }
-            }
-
             if (sums.isEmpty()) {
                 EmptyHome()
             } else {
                 SearchBar(Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp))
                 DoctorCard(pid, Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp))
                 Favorites(pid)
-                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 10.dp), verticalAlignment = Alignment.Bottom) {
+                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 20.dp), verticalAlignment = Alignment.Bottom) {
                     T("По системи", 22.sp, 900, C.ink, Modifier.weight(1f))
                     val labs = tests.map { it.lab }.distinct().size
                     T(if (labs == 1) "1 лаборатория" else "$labs лаборатории", 13.sp, 700, C.blueText)
                 }
+                T("Последният резултат · докосни за историята", 13.sp, 500, C.muted, Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 10.dp))
                 Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     sums.chunked(2).forEachIndexed { row, pair ->
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -139,7 +110,7 @@ fun SysTile(s: SysSummary, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(22.dp)
     val col = if (s.isBad) C.redText else C.blueText
     Column(
-        modifier.height(118.dp).soft(shape).clip(shape).background(C.card)
+        modifier.height(136.dp).soft(shape).clip(shape).background(C.card)
             .border(2.dp, if (s.isBad) C.red else C.card, shape)
             .tap(scaleTo = 0.97f) { Ui.go(Screen.System(s.sys)) }.padding(14.dp),
         verticalArrangement = Arrangement.SpaceBetween
@@ -152,6 +123,10 @@ fun SysTile(s: SysSummary, modifier: Modifier = Modifier) {
         Column {
             T(s.sys.title, 16.sp, 700, C.ink, maxLines = 1)
             T(s.note, 12.sp, 500, if (s.isBad) C.redText else C.muted, maxLines = 1)
+            if (s.lastDate.isNotEmpty()) Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Ico.CAL, C.muted, 12.dp)
+                T(" " + dateBg(s.lastDate), 11.sp, 700, C.muted, maxLines = 1)
+            }
         }
     }
 }
@@ -192,28 +167,6 @@ private fun SearchBar(modifier: Modifier = Modifier) {
         Icon(Ico.SEARCH, C.muted, 18.dp)
         T("  Търси показател", 15.sp, 500, C.muted)
     }
-}
-
-
-/** „HDL падна · Витамин D се вдигна · 3 извън нормата“ – новото изследване спрямо предишното. */
-fun newsInWords(t: bg.anastasov.izsledvaniya.data.LabTest): String {
-    val parts = ArrayList<String>()
-    var worse = 0; var better = 0
-    val moves = ArrayList<String>()
-    t.readings.filter { it.text == null }.forEach { r ->
-        val prev = Store.history(t.profileId, r.markerId).lastOrNull { it.second.date < t.date }?.first ?: return@forEach
-        val was = prev.status(); val now = r.status()
-        val bad = { st: bg.anastasov.izsledvaniya.data.Status -> st == bg.anastasov.izsledvaniya.data.Status.LOW || st == bg.anastasov.izsledvaniya.data.Status.HIGH }
-        when {
-            !bad(was) && bad(now) -> { worse++; if (moves.size < 2) moves += "${Markers.nameOf(r.markerId)} ${if (r.value > prev.value) "се вдигна" else "падна"} извън нормата" }
-            bad(was) && !bad(now) -> { better++; if (moves.size < 3) moves += "${Markers.nameOf(r.markerId)} се оправи" }
-        }
-    }
-    parts += moves
-    val out = t.readings.count { val st = it.status(); st == bg.anastasov.izsledvaniya.data.Status.LOW || st == bg.anastasov.izsledvaniya.data.Status.HIGH }
-    if (out > 0) parts += "$out извън нормата – покажи ги на лекаря"
-    else parts += "всичко е в норма"
-    return parts.joinToString(" · ")
 }
 
 

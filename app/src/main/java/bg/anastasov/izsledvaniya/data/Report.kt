@@ -258,6 +258,107 @@ object Report {
         return f
     }
 
+    // ---------- една система: последните стойности и всички изследвания ----------
+
+    /** Изследванията с показатели от тази система, най-новото първо, и самите показатели. */
+    fun sysHistory(profileId: String, sys: Sys): List<Pair<LabTest, List<Reading>>> =
+        Store.testsOf(profileId).mapNotNull { t ->
+            val rs = t.readings.filter { Markers.sysOf(it.markerId) == sys }
+            if (rs.isEmpty()) null else t to rs
+        }
+
+    /** Последната стойност на всеки показател в системата и от кое изследване е. */
+    fun sysLatest(profileId: String, sys: Sys): List<Pair<Reading, LabTest>> =
+        Store.latest(profileId).values.filter { Markers.sysOf(it.first.markerId) == sys }
+            .sortedWith(compareBy({ if (it.first.status() == Status.LOW || it.first.status() == Status.HIGH) 0 else 1 }, { Markers.nameOf(it.first.markerId) }))
+
+    private fun arrow(r: Reading) = if (r.status() == Status.HIGH) " ↑" else if (r.status() == Status.LOW) " ↓" else ""
+    private fun isBad(r: Reading) = r.status() == Status.LOW || r.status() == Status.HIGH
+
+    private class Cell(val text: String, val color: Int = Color.rgb(11, 34, 54), val bold: Boolean = false, val size: Float = 32f)
+
+    /** Обща таблица-картинка: заглавие, подзаглавие, колони с надписи (по 1–2 реда) и редове. */
+    private fun tableImage(ctx: Context, title: String, sub: String, heads: List<List<String>>, colX: List<Float>, width: Int, rows: List<List<Cell>>, name: String): File {
+        val face = runCatching { ResourcesCompat.getFont(ctx, R.font.golos) }.getOrNull() ?: Typeface.SANS_SERIF
+        fun paint(size: Float, color: Int = ink, bold: Boolean = false) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.create(face, if (bold) Typeface.BOLD else Typeface.NORMAL); textSize = size; this.color = color
+        }
+        val headLines = heads.maxOfOrNull { it.size } ?: 1
+        val rowH = 78f; val top = 250f + headLines * 32f
+        val h = (top + rows.size * rowH + 110f).toInt().coerceAtLeast(560)
+        val bmp = android.graphics.Bitmap.createBitmap(width, h, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(248, 250, 252))
+        c.drawRect(0f, 0f, width.toFloat(), 16f, Paint().apply { color = sky })
+        c.drawText(title, 60f, 120f, paint(60f, ink, true))
+        c.drawText(sub, 60f, 180f, paint(32f, muted))
+        heads.forEachIndexed { i, lines ->
+            lines.forEachIndexed { j, l -> c.drawText(l, colX[i], 250f + j * 32f, paint(if (j == 0) 24f else 21f, muted, j == 0)) }
+        }
+        rows.forEachIndexed { i, cells ->
+            val y = top + i * rowH + 50f
+            if (i % 2 == 0) c.drawRect(40f, y - 50f, width - 40f, y + 22f, Paint().apply { color = Color.rgb(238, 244, 249) })
+            cells.forEachIndexed { k, cell ->
+                val p = paint(cell.size, cell.color, cell.bold)
+                val room = (colX.getOrNull(k + 1) ?: (width - 40f)) - colX[k] - 20f
+                var t = cell.text
+                while (p.measureText(t) > room && t.length > 3) t = t.dropLast(2) + "…"
+                c.drawText(t, colX[k], y, p)
+            }
+        }
+        c.drawText("Изследвания", 60f, h - 46f, paint(28f, muted))
+        val dir = File(ctx.cacheDir, "report").apply { mkdirs() }
+        val f = File(dir, name)
+        f.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        return f
+    }
+
+    /** Последните стойности на системата като картинка – всяка със своята дата. */
+    fun sysLatestImage(ctx: Context, profileId: String, sys: Sys): File {
+        val rows = sysLatest(profileId, sys).map { (r, t) ->
+            listOf(
+                Cell(Markers.nameOf(r.markerId), ink, true, 32f),
+                Cell((r.text ?: fmt(r.value)) + arrow(r), if (isBad(r)) red else blue, true, 32f),
+                Cell(norm(r).ifEmpty { "—" }, muted, false, 26f),
+                Cell(bg(t.date), muted, false, 26f),
+            )
+        }
+        return tableImage(ctx, sys.title, "${Store.profile(profileId).name} · последните стойности",
+            listOf(listOf("ПОКАЗАТЕЛ"), listOf("СТОЙНОСТ"), listOf("НОРМА"), listOf("ДАТА")),
+            listOf(60f, 500f, 700f, 880f), 1080, rows, "sistema-${sys.name.lowercase()}.png")
+    }
+
+    /** Всички изследвания на системата като таблица: показателите по редове, датите по колони (най-новото вляво). */
+    fun sysTableImage(ctx: Context, profileId: String, sys: Sys, maxCols: Int = 12): File {
+        val hist = sysHistory(profileId, sys).take(maxCols)
+        val ids = hist.flatMap { (_, rs) -> rs.map { it.markerId } }.distinct().sortedBy { Markers.nameOf(it) }
+        val colW = 190f; val nameW = 440f
+        val width = (60f + nameW + hist.size * colW + 40f).toInt().coerceAtLeast(1080)
+        val colX = listOf(60f) + hist.indices.map { 60f + nameW + it * colW }
+        val heads = listOf(listOf("ПОКАЗАТЕЛ")) + hist.map { (t, _) -> listOf(bg(t.date), t.lab.ifBlank { "—" }) }
+        val rows = ids.map { id ->
+            listOf(Cell(Markers.nameOf(id), ink, true, 30f)) + hist.map { (_, rs) ->
+                rs.firstOrNull { it.markerId == id }?.let { r -> Cell((r.text ?: fmt(r.value)) + arrow(r), if (isBad(r)) red else ink, isBad(r), 30f) }
+                    ?: Cell("—", muted, false, 28f)
+            }
+        }
+        return tableImage(ctx, sys.title, "${Store.profile(profileId).name} · ${hist.size} изследвания", heads, colX, width, rows,
+            "sistema-${sys.name.lowercase()}-vsichki.png")
+    }
+
+    /** Системата като текст: всяко изследване с датата, лабораторията и стойностите. */
+    fun sysText(profileId: String, sys: Sys): String = buildString {
+        append(sys.title).append(" · ").append(Store.profile(profileId).name).append('\n')
+        sysHistory(profileId, sys).forEach { (t, rs) ->
+            append('\n').append(bg(t.date)).append(if (t.lab.isNotBlank()) " · ${t.lab}" else "").append('\n')
+            rs.forEach { r ->
+                append("${Markers.nameOf(r.markerId)}: ${r.text ?: fmt(r.value)} ${r.unit}".trim()).append(arrow(r))
+                norm(r).takeIf { it.isNotEmpty() }?.let { append(" (норма $it)") }
+                append('\n')
+            }
+        }
+    }.trimEnd()
+
     /** Изследването като текст (за Viber, имейл). */
     fun testText(t: LabTest, onlyBad: Boolean = false): String =
         "${bg(t.date)} · ${t.lab} · ${Store.profile(t.profileId).name}\n" +

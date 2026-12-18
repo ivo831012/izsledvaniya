@@ -29,6 +29,8 @@ data class Found(
     val strength: String = "",
     val kind: MedKind? = null,
     val text: String = "",
+    /** Други възможни имена от кутията или от интернет – „Може би:“. */
+    val guesses: List<String> = emptyList(),
 ) {
     fun hasExp() = expY > 0 && expM in 1..12
 }
@@ -55,37 +57,7 @@ object Scan {
     }
 
     /** Разчита GS1 кода от опаковката: (01) GTIN, (17) срок ГГММДД. */
-    fun gs1(raw: String): Found {
-        val s = raw.removePrefix("]d2").removePrefix("]C1").removePrefix("]Q3")
-        if (s.all { it.isDigit() } && (s.length == 13 || s.length == 8)) return Found(gtin = s, source = "баркод")
-        // UPC-A (12 цифри) = EAN-13 с 0 отпред; GTIN-14 с 0 отпред = EAN-13.
-        if (s.all { it.isDigit() } && s.length == 12) return Found(gtin = "0$s", source = "баркод")
-        if (s.all { it.isDigit() } && s.length == 14) return Found(gtin = if (s.startsWith("0")) s.drop(1) else s, source = "баркод")
-        var i = 0
-        var gtin = ""; var y = 0; var m = 0
-        val gs = '\u001d'
-        fun field(len: Int?): String {
-            val start = i
-            if (len != null) { i = minOf(s.length, i + len); return s.substring(start, i) }
-            val end = s.indexOf(gs, i).let { if (it < 0) s.length else it }
-            i = end; return s.substring(start, end)
-        }
-        var guard = 0
-        while (i < s.length && guard++ < 20) {
-            if (s[i] == gs) { i++; continue }
-            if (i + 2 > s.length) break
-            when (s.substring(i, i + 2)) {
-                "01" -> { i += 2; gtin = field(14).let { g -> if (g.length == 14 && g.startsWith("0")) g.drop(1) else g } }
-                "17", "15", "16" -> { i += 2; val d = field(6); if (d.length == 6) { y = 2000 + d.substring(0, 2).toInt(); m = d.substring(2, 4).toInt() } }
-                "10", "21" -> { i += 2; field(null) }
-                else -> {
-                    // 240, 710 и други: до разделителя
-                    i += 2; field(null)
-                }
-            }
-        }
-        return Found(gtin = gtin.trimStart('0').ifEmpty { gtin }, expY = y, expM = if (m in 1..12) m else 0, source = "баркод")
-    }
+    fun gs1(raw: String): Found = BoxCode.gs1(raw)
 
     /** Чете кутията: текст на кирилица и латиница, баркод/DataMatrix от самата снимка; предлага име, срок и сила. */
     suspend fun photo(ctx: Context, uri: Uri, id: Long): Found = withContext(Dispatchers.IO) {
@@ -106,17 +78,19 @@ object Scan {
         val skip = Regex("(?i)exp|lot|годен|партида|mg|мг|ml|мл|таблетк|капсул|филмиран|перорал|опаковк|съдържа|tablet|capsul|film|\\d{2}/\\d{2}|www|http|рецепт|лекарствен продукт")
         fun cyr(t: String) = t.count { it in 'а'..'я' || it in 'А'..'Я' }
         // Кирилица (Tesseract): най-едрият смислен надпис е името.
-        val tessName = tessLines.withIndex()
+        val tessRanked = tessLines.withIndex()
             .filter { (_, p) -> val l = p.first; l.count { it.isLetter() } >= 4 && !skip.containsMatchIn(l) && l.count { it.isLetter() } >= l.length * 0.6 }
-            .maxByOrNull { (i, p) ->
+            .sortedByDescending { (i, p) ->
                 val letters = p.first.filter { it.isLetter() }
                 val caps = letters.count { it.isUpperCase() }.toDouble() / letters.length.coerceAtLeast(1)
                 p.second * 2.0 + letters.length.coerceAtMost(16) + (if (caps > 0.7) 8 else 0) - i * 0.5
-            }?.value?.first ?: ""
-        // Латиница (ML Kit): най-едрият надпис.
-        val mlName = ml?.textBlocks?.flatMap { it.lines }
+            }.map { it.value.first.trim() }
+        val tessName = tessRanked.firstOrNull() ?: ""
+        // Латиница (ML Kit): най-едрите надписи.
+        val mlRanked = ml?.textBlocks?.flatMap { it.lines }
             ?.filter { l -> l.text.count { it.isLetter() } >= 4 && !skip.containsMatchIn(l.text) }
-            ?.maxByOrNull { (it.boundingBox?.height() ?: 0) * 10 + it.text.length }?.text?.trim() ?: ""
+            ?.sortedByDescending { (it.boundingBox?.height() ?: 0) * 10 + it.text.length }?.map { it.text.trim() }.orEmpty()
+        val mlName = mlRanked.firstOrNull() ?: ""
         var name = when {
             cyr(tessName) >= 3 -> tessName
             mlName.isNotEmpty() -> mlName
@@ -126,9 +100,12 @@ object Scan {
         val probe = Med(0, all)
         val base = MedInfo.local(ctx, probe)
         if (name.isBlank() && base != null && base.id != "homeo") name = base.title
+        // До три предложения: справочникът, после най-едрите надписи на кирилица и латиница.
+        val guesses = guesses(listOfNotNull(name, base?.title?.takeIf { base.id != "homeo" }) +
+            tessRanked.filter { cyr(it) >= 3 }.take(2) + mlRanked.take(2) + tessRanked.take(2))
         Found(
             name = name, expY = y, expM = m, photo = saved, source = "снимка",
-            gtin = code?.gtin ?: "", strength = strength(all), kind = kindOf(all), text = all
+            gtin = code?.gtin ?: "", strength = strength(all), kind = kindOf(all), text = all, guesses = guesses
         )
     }
 
@@ -150,6 +127,19 @@ object Scan {
             Regex("хранителна добавка|food supplement|dietary supplement|nahrungsergänzung|добавка").containsMatchIn(l) -> MedKind.SUPP
             else -> null
         }
+    }
+
+    /** Различните смислени имена (без повторения, до [max]) – за „Може би:“. */
+    fun guesses(cands: List<String>, max: Int = 3): List<String> {
+        val out = ArrayList<String>()
+        for (c in cands) {
+            val p = pretty(c).trim().trim('.', ',', ':', '-', '–').trim()
+            if (p.count { it.isLetter() } < 3 || p.length > 60) continue
+            if (out.any { it.equals(p, true) || it.contains(p, true) || p.contains(it, true) }) continue
+            out += p
+            if (out.size == max) break
+        }
+        return out
     }
 
     private fun pretty(s: String): String {

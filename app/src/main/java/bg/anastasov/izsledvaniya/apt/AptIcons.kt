@@ -50,6 +50,7 @@ object Ic {
     val SHIELD = "M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6z"
     val TYPE = "M5 6V4h14v2M12 4v16M9 20h6"
     val DROP = "M12 3s6 7 6 11a6 6 0 0 1-12 0c0-4 6-11 6-11z"
+    val FLASH = "M13 3L5 13.5h6L10 21l8-10.5h-6z"
     val OPEN = "M5 12V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-1M2 15h9M8 12l3 3-3 3"
 }
 

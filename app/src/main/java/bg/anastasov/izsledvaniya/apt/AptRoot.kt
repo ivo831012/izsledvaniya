@@ -67,55 +67,82 @@ private fun Root(bottomBar: @Composable () -> Unit) {
     val scope = rememberCoroutineScope()
     val shotFile = remember { File(File(ctx.cacheDir, "photo").apply { mkdirs() }, "box.jpg") }
     val shotUri = remember { FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", shotFile) }
-    // Непознат баркод → търси в интернет (Open Food Facts) и запомня.
+    var scanning by remember { mutableStateOf(false) }
+    // Име от интернет: сигурното става име, а прочетеното от кутията остава в „Може би:“.
+    fun named(f: Found, name: String, sure: Boolean): Found =
+        if (sure) f.copy(name = name, guesses = Scan.guesses(listOf(name, f.name) + f.guesses), strength = f.strength.ifEmpty { Scan.strength(name) }, kind = f.kind ?: Scan.kindOf(name))
+        else f.copy(guesses = Scan.guesses(if (f.name.isBlank()) listOf(name) + f.guesses else listOf(f.name) + f.guesses + name))
+    // Непознат баркод → Open Food Facts, после търсачка и българските аптеки. Намереното се помни.
     suspend fun online(f0: Found): Found {
-        var f = f0
+        val f = f0
         if (f.gtin.isEmpty()) return f
-        a.db.settings.known[f.gtin]?.let { return f.copy(name = it) }
-        a.db.meds.firstOrNull { it.gtin == f.gtin }?.let { return f.copy(name = it.name) }
-        a.busy = "Търся баркода в интернет…"
-        val p = MedInfo.byBarcode(f.gtin)
-        a.busy = ""
-        if (p != null) {
-            f = f.copy(name = listOf(p.brand, p.name).filter { it.isNotBlank() }.distinct().joinToString(" "), kind = f.kind ?: MedKind.SUPP,
-                strength = f.strength.ifEmpty { Scan.strength(p.name + " " + p.quantity) })
-            MedInfo.keep(ctx, "gtin:" + f.gtin, Info(title = p.name, ingredients = p.ingredients, sources = listOf("Open Food Facts" to p.url)))
+        a.db.settings.known[f.gtin]?.let { return named(f, it, true) }
+        a.db.meds.firstOrNull { it.gtin == f.gtin }?.let { return named(f, it.name, true) }
+        MedInfo.cached(ctx, "gtin:" + f.gtin)?.title?.takeIf { it.isNotBlank() }?.let { return named(f, it, true) }
+        try {
+            a.busy = "Търся баркода в интернет…"
+            MedInfo.byBarcode(f.gtin)?.let { p ->
+                val name = listOf(p.brand, p.name).filter { it.isNotBlank() }.distinct().joinToString(" ")
+                MedInfo.keep(ctx, "gtin:" + f.gtin, Info(title = name, ingredients = p.ingredients, sources = listOf("Open Food Facts" to p.url)))
+                return named(f.copy(kind = f.kind ?: MedKind.SUPP, strength = f.strength.ifEmpty { Scan.strength(p.name + " " + p.quantity) }), name, true)
+            }
+            a.busy = "Търся в българските аптеки…"
+            MedInfo.byWeb(f.gtin)?.let { w ->
+                if (w.sure) MedInfo.keep(ctx, "gtin:" + f.gtin, Info(title = w.name, sources = listOf(w.shop to w.url)))
+                return named(f, w.name, w.sure)
+            }
+        } finally {
+            a.busy = ""
         }
         return f
     }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        if (!ok) return@rememberLauncherForActivityResult
+    fun openFound(f: Found, id: Long = System.currentTimeMillis()) = a.open(Screen.Edit(draft(a, id, f, ctx), true, f.guesses))
+    // Снимка на кутията: текст, срок и баркод от снимката; ако има баркод – търси и по него.
+    fun readBox() {
         val id = System.currentTimeMillis()
         a.busy = "Чета кутията…"
         scope.launch {
             var f = Scan.photo(ctx, shotUri, id)
             a.busy = ""
-            if (f.gtin.isNotEmpty() && f.name.isBlank()) f = online(f)
+            if (f.gtin.isNotEmpty()) f = online(f)
             a.say(when {
                 f.name.isNotBlank() && f.hasExp() -> "Разпознах името и срока"
                 f.name.isNotBlank() -> "Разпознах името – срокът не се чете, въведи го"
+                f.guesses.isNotEmpty() -> "Избери името от „Може би“ или го напиши"
                 f.hasExp() -> "Разпознах срока – напиши името"
                 else -> "Не успях да прочета кутията – снимай по-отблизо, на светло"
             })
-            a.open(Screen.Edit(draft(a, id, f, ctx), true))
+            openFound(f, id)
         }
     }
-    fun scanBarcode() {
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) readBox() }
+    fun useCode(raw: String) {
+        scope.launch {
+            var f = Scan.gs1(raw)
+            if (f.gtin.isEmpty()) { a.say("Това не е баркод на лекарство – опитай другия код или снимай кутията"); return@launch }
+            f = online(f)
+            if (f.name.isBlank()) a.say(if (f.guesses.isNotEmpty()) "Не съм сигурен за името – виж „Може би“" else "Не намерих този баркод – напиши името веднъж и ще го помня")
+            openFound(f)
+        }
+    }
+    // Резервен път: скенерът на Google (без разрешение за камерата).
+    fun googleScan() {
         scope.launch {
             val (raw, err) = Scan.barcodeOrError(ctx)
             if (raw == null) {
                 if (err) {
-                    a.say("Скенерът на Google още не е готов – снимай кутията, ще прочета баркода от снимката")
+                    a.say("Скенерът не тръгна – снимай кутията, ще прочета баркода от снимката")
                     runCatching { camera.launch(shotUri) }
                 }
                 return@launch
             }
-            var f = Scan.gs1(raw)
-            if (f.gtin.isEmpty()) { a.say("Това не е баркод на лекарство – опитай другия код или снимай кутията"); return@launch }
-            f = online(f)
-            if (f.name.isBlank()) a.say("Не намерих този баркод – напиши името веднъж и ще го помня")
-            a.open(Screen.Edit(draft(a, System.currentTimeMillis(), f, ctx), true))
+            useCode(raw)
         }
+    }
+    val camPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) scanning = true else googleScan() }
+    fun scanBarcode() {
+        if (androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) scanning = true
+        else camPerm.launch(android.Manifest.permission.CAMERA)
     }
 
     Box(Modifier.fillMaxSize().background(C.bg)) {
@@ -162,7 +189,7 @@ private fun Root(bottomBar: @Composable () -> Unit) {
         ) { s ->
             when (s) {
                 is Screen.Detail -> DetailScreen(s.id)
-                is Screen.Edit -> EditScreen(s.med, s.isNew)
+                is Screen.Edit -> EditScreen(s.med, s.isNew, s.guesses)
                 is Screen.PlanEdit -> PlanScreen(s.id)
                 null -> Box(Modifier.size(0.dp))
             }
@@ -176,7 +203,7 @@ private fun Root(bottomBar: @Composable () -> Unit) {
                 runCatching { camera.launch(shotUri) }.onFailure { a.say("Няма приложение за камера") }
             }
             Spacer(Modifier.height(10.dp))
-            AddOption(Ic.SCAN, "Сканирай баркода", "Квадратният код на лекарствата по рецепта дава точния срок") {
+            AddOption(Ic.SCAN, "Сканирай баркода", "Търся името в българските аптеки; квадратният код дава и срока") {
                 a.addSheet = false; scanBarcode()
             }
             Spacer(Modifier.height(10.dp))
@@ -185,6 +212,15 @@ private fun Root(bottomBar: @Composable () -> Unit) {
                 a.open(Screen.Edit(Med(System.currentTimeMillis(), ""), true))
             }
         }
+
+        if (scanning) ScannerScreen(
+            shot = shotFile,
+            onCode = { raw -> scanning = false; useCode(raw) },
+            onPhoto = { ok -> scanning = false; if (ok) readBox() else runCatching { camera.launch(shotUri) }.onFailure { a.say("Няма приложение за камера") } },
+            onType = { scanning = false; a.open(Screen.Edit(Med(System.currentTimeMillis(), ""), true)) },
+            onClose = { scanning = false },
+            onFail = { scanning = false; googleScan() },
+        )
 
         if (a.busy.isNotEmpty()) {
             Box(Modifier.fillMaxSize().background(Color(0x88000000)), contentAlignment = Alignment.Center) {
@@ -198,9 +234,10 @@ private fun Root(bottomBar: @Composable () -> Unit) {
 
         Toast(Modifier.align(Alignment.BottomCenter))
 
+        BackHandler(scanning) { scanning = false }
         BackHandler(a.addSheet) { a.addSheet = false }
-        BackHandler(!a.addSheet && a.stack.isNotEmpty()) { a.back() }
-        BackHandler(!a.addSheet && a.stack.isEmpty() && a.tab != Tab.CABINET) { a.tab = Tab.CABINET }
+        BackHandler(!scanning && !a.addSheet && a.stack.isNotEmpty()) { a.back() }
+        BackHandler(!scanning && !a.addSheet && a.stack.isEmpty() && a.tab != Tab.CABINET) { a.tab = Tab.CABINET }
     }
 }
 
