@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="bg.anastasov.izsledvaniya.NumTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-18T10:15:28" hostname="runnervm5g69j" time="0.006">
+  <properties/>
+  <testcase name="smallValuesKeepTheirDigits" classname="bg.anastasov.izsledvaniya.NumTest" time="0.006"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

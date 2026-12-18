@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="bg.anastasov.izsledvaniya.ParserTest" tests="11" skipped="0" failures="0" errors="0" timestamp="2026-12-18T10:15:28" hostname="runnervm5g69j" time="0.08">
+  <properties/>
+  <testcase name="slipWithIdReadAsTen" classname="bg.anastasov.izsledvaniya.ParserTest" time="0.002"/>
+  <testcase name="normsInWordsAndB12OnTwoLines" classname="bg.anastasov.izsledvaniya.ParserTest" time="0.018"/>
+  <testcase name="spermogram" classname="bg.anastasov.izsledvaniya.ParserTest" time="0.01"/>
+  <testcase name="slip" classname="bg.anastasov.izsledvaniya.ParserTest" time="0.001"/>
+  <testcase name="ramusSheet" classname="bg.anastasov.izsledvaniya.ParserTest" time="0.021"/>
+  <testcase name="moreMarkersAndUnknownOnes" classname="bg.anastasov.izsledvaniya.ParserTest" time="0.004"/>
+  <testcase name="readsValuesRangesAndUnits" classname="bg.anastasov.izsledvaniya.ParserTest" time="0.012"/>
+  <testcase name="valueOnNextLine" classname="bg.anastasov.izsledvaniya.ParserTest" time="0.002"/>
+  <testcase name="latinLookalikes" classname="bg.anastasov.izsledvaniya.ParserTest" time="0.002"/>
+  <testcase name="referenceOnItsOwnLine" classname="bg.anastasov.izsledvaniya.ParserTest" time="0.002"/>
+  <testcase name="pdfWithBrokenWordsUrineAndLipids" classname="bg.anastasov.izsledvaniya.ParserTest" time="0.004"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

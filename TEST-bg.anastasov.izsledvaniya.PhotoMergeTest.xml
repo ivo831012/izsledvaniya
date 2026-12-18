@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="bg.anastasov.izsledvaniya.PhotoMergeTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-18T10:15:28" hostname="runnervm5g69j" time="0.02">
+  <properties/>
+  <testcase name="scaleFixWithoutMlKit" classname="bg.anastasov.izsledvaniya.PhotoMergeTest" time="0.007"/>
+  <testcase name="tiltedPiecesBecomeRows" classname="bg.anastasov.izsledvaniya.PhotoMergeTest" time="0.004"/>
+  <testcase name="lostDecimalPointsComeBack" classname="bg.anastasov.izsledvaniya.PhotoMergeTest" time="0.009"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
