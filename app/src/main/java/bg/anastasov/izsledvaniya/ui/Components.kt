@@ -110,7 +110,7 @@ fun IconTile(d: String, bad: Boolean, size: Dp = 40.dp) {
 
 /** The white card with a marker, its value and where it sits on the lab's range. */
 @Composable
-fun RangeCard(r: Reading, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+fun RangeCard(r: Reading, modifier: Modifier = Modifier, caption: String? = null, onClick: (() -> Unit)? = null) {
     val st = r.status()
     val col = if (st == Status.LOW || st == Status.HIGH) C.redText else C.blueText
     val shape = RoundedCornerShape(18.dp)
@@ -124,6 +124,7 @@ fun RangeCard(r: Reading, modifier: Modifier = Modifier, onClick: (() -> Unit)? 
             T(r.text ?: fmt(r.value), 20.sp, 900, col)
             if (r.unit.isNotEmpty()) T(" " + r.unit, 12.sp, 500, C.muted, Modifier.padding(bottom = 2.dp))
         }
+        if (caption != null) T(caption, 12.sp, 600, C.muted, Modifier.padding(top = 2.dp), maxLines = 1)
         if (r.lo != null || r.hi != null) RangeBar(r, col, Modifier.padding(top = 10.dp))
         Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
             T(r.lo?.let { fmt(it) } ?: "", 12.sp, 500, C.muted)

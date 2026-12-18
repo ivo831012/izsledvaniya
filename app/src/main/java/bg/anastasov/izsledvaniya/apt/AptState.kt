@@ -17,7 +17,7 @@ enum class Tab(val title: String) { CABINET("Аптечка"), TAKING("Прие�
 /** Екраните, които се отварят над разделите. */
 sealed class Screen {
     data class Detail(val id: Long) : Screen()
-    data class Edit(val med: Med, val isNew: Boolean) : Screen()
+    data class Edit(val med: Med, val isNew: Boolean, val guesses: List<String> = emptyList()) : Screen()
     data class PlanEdit(val id: Long) : Screen()
 }
 

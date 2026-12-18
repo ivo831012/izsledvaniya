@@ -17,7 +17,7 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
-fun EditScreen(start: Med, isNew: Boolean) {
+fun EditScreen(start: Med, isNew: Boolean, guesses: List<String> = emptyList()) {
     val a = LocalApp.current
     var m by remember(start.id) { mutableStateOf(start) }
     val now = YearMonth.now()
@@ -85,6 +85,16 @@ fun EditScreen(start: Med, isNew: Boolean) {
                 MedKind.SUPP -> "напр. Витамин D3, Магнезий"
                 MedKind.HOMEO -> "напр. Арника, Оцилококцинум"
             })
+            // „Може би:“ – имената от кутията и от аптеките, избор с едно докосване.
+            val maybe = guesses.filter { !it.equals(m.name.trim(), true) }
+            if (isNew && maybe.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                T("Може би:", 13.sp, C.mute, 700)
+                Spacer(Modifier.height(6.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    maybe.forEach { g -> Chip(g, false) { m = m.copy(name = g, strength = m.strength.ifEmpty { Scan.strength(g) }) } }
+                }
+            }
             if (m.gtin.isNotEmpty() && m.name.isBlank()) {
                 Spacer(Modifier.height(8.dp))
                 Btn("Търси баркода ${m.gtin} в Google", Modifier.fillMaxWidth(), Kind.SOFT, Ic.SEARCH, height = 40.dp) {

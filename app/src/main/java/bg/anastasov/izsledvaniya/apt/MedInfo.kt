@@ -32,6 +32,9 @@ data class Info(
     val sources: List<Pair<String, String>> = emptyList(),
 )
 
+/** Какво се намери по баркода в аптека от търсачката; [sure] = от страница на българска аптека. */
+data class WebHit(val name: String, val url: String, val shop: String, val sure: Boolean)
+
 /** Какво се намери по баркода в Open Food Facts. */
 data class Product(val name: String, val brand: String, val quantity: String, val ingredients: String, val url: String)
 
@@ -133,6 +136,56 @@ object MedInfo {
                 if (title.isEmpty()) null else Product(title, it0.optString("brand").trim(), "", it0.optString("description").trim().take(600), "https://www.upcitemdb.com/upc/$code")
             }.getOrNull()
         }
+    }
+
+    private const val UA_BROWSER = "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36"
+
+    /** Страница като браузър (търсачките и аптеките не отговарят на „роботи“). */
+    private fun page(url: String, limit: Int = 800_000): String? = runCatching {
+        val c = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 7000; readTimeout = 9000; useCaches = false; instanceFollowRedirects = true
+            setRequestProperty("User-Agent", UA_BROWSER)
+            setRequestProperty("Accept", "text/html,application/xhtml+xml")
+            setRequestProperty("Accept-Language", "bg-BG,bg;q=0.9,en;q=0.6")
+        }
+        if (c.responseCode !in 200..299) return@runCatching null
+        val bytes = c.inputStream.use { inp ->
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(16 * 1024)
+            while (out.size() < limit) { val n = inp.read(buf); if (n < 0) break; out.write(buf, 0, n) }
+            out.toByteArray()
+        }
+        val head = String(bytes, 0, minOf(bytes.size, 6000), Charsets.ISO_8859_1)
+        val cs = c.contentType?.substringAfter("charset=", "")?.trim()?.trim('"')?.ifEmpty { null }
+            ?: Regex("charset=[\"']?([\\w-]+)", RegexOption.IGNORE_CASE).find(head)?.groupValues?.get(1) ?: "UTF-8"
+        String(bytes, runCatching { charset(cs) }.getOrDefault(Charsets.UTF_8))
+    }.getOrNull()
+
+    /**
+     * Баркодът в търсачка (DuckDuckGo, после Bing) → първата българска аптека в резултатите → името от страницата ѝ.
+     * Ако аптека няма, връща заглавието на първия резултат като несигурно предложение.
+     */
+    suspend fun byWeb(raw: String): WebHit? = withContext(Dispatchers.IO) {
+        val code = raw.trim()
+        if (code.length < 8 || !code.all { it.isDigit() }) return@withContext null
+        val q = URLEncoder.encode(code, "UTF-8")
+        val engines: List<() -> List<Pair<String, String>>> = listOf(
+            { page("https://html.duckduckgo.com/html/?q=$q&kl=bg-bg")?.let { WebLookup.ddgLinks(it) }.orEmpty() },
+            { page("https://www.bing.com/search?q=$q&cc=bg&setlang=bg")?.let { WebLookup.bingLinks(it) }.orEmpty() },
+        )
+        var guess: WebHit? = null
+        for (engine in engines) {
+            val links = runCatching { engine() }.getOrDefault(emptyList())
+            for ((url, title) in WebLookup.pick(links).take(3)) {
+                val shop = WebLookup.shopOf(url) ?: continue
+                val name = page(url)?.let { WebLookup.clean(WebLookup.pageName(it), code) }.orEmpty().ifEmpty { WebLookup.clean(title, code) }
+                if (name.isNotEmpty()) return@withContext WebHit(name, url, shop, true)
+            }
+            if (guess == null) links.firstOrNull()?.let { (u, t) ->
+                WebLookup.clean(t, code).takeIf { it.isNotEmpty() }?.let { guess = WebHit(it, u, WebLookup.host(u), false) }
+            }
+        }
+        guess
     }
 
     /** Кратко описание от българската Уикипедия (по активното вещество или името). */
