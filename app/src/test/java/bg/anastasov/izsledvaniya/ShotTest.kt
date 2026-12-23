@@ -57,7 +57,7 @@ class ShotTest {
         shot("20-fam") { Ui.tab(Screen.Family) }
         rule.onAllNodes(androidx.compose.ui.test.hasClickAction())[5].performClick(); rule.mainClock.advanceTimeBy(1500)
         tap("Изтрий човека"); shot("21-del") { }
-        tap("Изтрий"); shot("22-gone") { }
+        tap("Изтрий")
         check(Store.profiles.size == 1)
         tap("Върни"); shot("23-back") { }
         check(Store.profiles.size == 2 && Store.testsOf("m").size == 1)
