@@ -326,7 +326,7 @@ fun VisitScreen(id: String?) {
                     }
                     if (next.isNotBlank()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Pill("Имам записан час", booked, { booked = true })
-                        Pill("Трябва да си запиша", !booked, { booked = false })
+                        Pill("Да си запиша", !booked, { booked = false })
                     }
                     val nd = parseDate(next)
                     if (nd != null && booked) BigButton("Добави в календара", Ico.CAL, onClick = {

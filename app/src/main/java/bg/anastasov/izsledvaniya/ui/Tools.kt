@@ -233,7 +233,7 @@ fun ToolsGrid(pid: String, modifier: Modifier = Modifier) {
 
     val health = buildList {
         add(Tool(Ico.HEART, "Кръвно и тегло", listOfNotNull(bp?.let { "${fmt(it.a)}/${fmt(it.b ?: 0.0)}" }, w?.let { "${fmt(it.a)} кг" }).joinToString(" · ").ifEmpty { "Запиши или вземи" }) { Ui.go(Screen.Vitals) })
-        add(Tool(Ico.FLASK, "Какво да изследвам", "Следващо и пакети") { Ui.go(Screen.NextTests) })
+        add(Tool(Ico.FLASK, "За изследване", "Следващо и пакети") { Ui.go(Screen.NextTests) })
         add(Tool(Ico.SMILE, "Навици", HabitsStore.of(pid)?.date?.takeIf { it.isNotEmpty() }?.let { "Последно ${dateBg(it)}" } ?: "Веднъж месечно") { Ui.go(Screen.Habits) })
         add(Tool(Ico.DROP, "Кръводаряване", when { donate == null -> "Кога и как влияе"; !donate.isAfter(today) -> "Можеш да дариш"; else -> "След ${dateBg(donate.toString())}" }) { Ui.go(Screen.Donations) })
         // Растеж – за деца (и когато възрастта още не е въведена).
@@ -243,7 +243,7 @@ fun ToolsGrid(pid: String, modifier: Modifier = Modifier) {
         Tool(Ico.STETH, "Прегледи", if (vs.isEmpty()) "При лекари, с файлове" else "${vs.size} · последен ${dateBg(vs.first().date)}") { Ui.go(Screen.Visits) },
         Tool(Ico.FILE, "Документи", if (docs == 0) "Епикризи, рецепти" else "$docs ${if (docs == 1) "файл" else "файла"} · търсене") { Ui.go(Screen.Docs) },
         Tool(Ico.SHIELD, "Профилактика", if (due == 0) "Всичко е навреме" else "$due за правене") { Ui.go(Screen.Screening) },
-        Tool(Ico.ALERT, "Какво да правя при…", "Вкъщи, лекар или 112") { Ui.go(Screen.Triage) },
+        Tool(Ico.ALERT, "Спешно ли е?", "Вкъщи, лекар или 112") { Ui.go(Screen.Triage) },
     )
     val pills = listOf(
         Tool(Ico.PILL, "Приемам", if (meds == 0) "Какво и от кога" else "$meds в момента") { openTaking() },
