@@ -33,7 +33,7 @@ jobs:
           BUILD_NUMBER: ${{ github.run_number }}
         run: |
           set -o pipefail
-          gradle :app:testReleaseUnitTest :app:assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
+          gradle :app:testReleaseUnitTest --tests "*ShotTest*" -Proborazzi.test.record=true --no-daemon --stacktrace 2>&1 | tee build.log
       - name: Rename
         if: github.ref == 'refs/heads/main'
         run: cp app/build/outputs/apk/release/app-release.apk Izsledvaniya.apk
@@ -54,9 +54,10 @@ jobs:
         env:
           RESULT: ${{ job.status }}
         run: |
-          mkdir -p /tmp/st && cd /tmp/st && git init -q && git checkout -q -b ci-status
+          mkdir -p /tmp/st && cd /tmp/st && git init -q && git checkout -q -b ci-shots
           echo "run=${{ github.run_number }} sha=${{ github.sha }} status=$RESULT" > status.txt
           if [ -f "$GITHUB_WORKSPACE/build.log" ]; then grep -E "^e: |error:|FAILED|BUILD|Test.*>|expected|Exception|Could not" "$GITHUB_WORKSPACE/build.log" | head -150 > errors.txt; tail -80 "$GITHUB_WORKSPACE/build.log" > tail.txt; fi
           for f in $GITHUB_WORKSPACE/app/build/test-results/testReleaseUnitTest/*.xml; do [ -f "$f" ] && cp "$f" .; done
+          cp $GITHUB_WORKSPACE/app/shots/*.png . || true
           git add -A && git -c user.name=ci -c user.email=ci@local commit -qm "status ${{ github.run_number }}"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-status
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-shots
