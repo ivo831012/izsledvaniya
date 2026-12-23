@@ -179,7 +179,9 @@ object GLab {
                     if (e.blocked) return
                     return@runCatching
                 }
-                val ref = list(s).firstOrNull { "${slip.lab}:${it.id}" !in Store.glabDone } ?: return@runCatching
+                // Чакаме новия резултат: старите изследвания в сайта (отпреди картончето) не са новина.
+                val from = java.time.Instant.ofEpochMilli(slip.added).atZone(java.time.ZoneId.systemDefault()).toLocalDate().minusDays(45).toString()
+                val ref = list(s).firstOrNull { it.date >= from && "${slip.lab}:${it.id}" !in Store.glabDone } ?: return@runCatching
                 val p = pdfs(s, ref)
                 if (p.isEmpty()) return@runCatching
                 val t = save(slip.profileId, slip.lab, ref, text(ctx, p), slip.id) ?: return@runCatching

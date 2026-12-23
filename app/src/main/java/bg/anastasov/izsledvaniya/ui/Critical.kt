@@ -32,6 +32,9 @@ fun CriticalCard(rs: List<Reading>, date: String, pid: String) {
     val ctx = LocalContext.current
     val shape = RoundedCornerShape(22.dp)
     if (!Critical.fresh(date)) {
+        // Вече има по-ново измерване – старото остава само в историята.
+        val latest = bg.anastasov.izsledvaniya.data.Store.latest(pid)
+        if (hits.all { h -> (latest[h.markerId]?.second?.date ?: "") > date }) return
         Column(Modifier.fillMaxWidth().clip(shape).background(C.redSoft).padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             T("Опасна стойност на ${dateBg(date)}", 16.sp, 900, C.redText)
             T(hits.joinToString(", ") { "${it.name} ${it.shown}" } + ". Ако не е изследвано отново оттогава, направи го скоро и го покажи на лекар.", 14.sp, 500, C.ink, line = 20.sp)

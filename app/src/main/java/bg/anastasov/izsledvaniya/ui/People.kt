@@ -56,7 +56,7 @@ fun FamilyScreen() {
                 Store.profiles.forEachIndexed { i, p ->
                     val on = p.id == Store.current.value
                     val tests = Store.testsOf(p.id)
-                    val bad = Store.latest(p.id).values.count { it.first.status() == Status.LOW || it.first.status() == Status.HIGH }
+                    val bad = bg.anastasov.izsledvaniya.data.Recent.latest(p.id).values.count { it.first.status() == Status.LOW || it.first.status() == Status.HIGH }
                     val shape = RoundedCornerShape(22.dp)
                     Column(
                         Modifier.fillMaxWidth().appear(i).soft(shape).clip(shape).background(C.card)

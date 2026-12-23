@@ -58,6 +58,22 @@ enum class Trend { BETTER, WORSE, SAME, NEW }
 
 class Change(val markerId: String, val now: Reading, val nowTest: LabTest, val before: Reading?, val trend: Trend, val streak: Int)
 
+/** Кое е скорошно: предупрежденията гледат само него, старите изследвания остават за историята и графиките. */
+object Recent {
+    const val YEARS = 2L
+    private const val NEWS_DAYS = 60L
+    private fun after(date: String, from: java.time.LocalDate) = runCatching { !java.time.LocalDate.parse(date).isBefore(from) }.getOrDefault(false)
+
+    /** До 2 години – влиза в „за внимание“, посоките, оценките на риска и въпросите към лекаря. */
+    fun ok(date: String) = after(date, java.time.LocalDate.now().minusYears(YEARS))
+
+    /** Новина ли е – само тогава излиза известие. Добавянето на стар лист не е. */
+    fun news(date: String) = after(date, java.time.LocalDate.now().minusDays(NEWS_DAYS))
+
+    /** Най-новите стойности на човека, без старите. */
+    fun latest(pid: String) = Store.latest(pid).filterValues { ok(it.second.date) }
+}
+
 /** What a new test changed, worst first: new values out of range, worse than before, out of range several times in a row. */
 object Alerts {
     fun forTest(t: LabTest): List<Pair<String, String>> {
@@ -98,7 +114,8 @@ object Insights {
     }
 
     fun changes(profileId: String): List<Change> {
-        val latest = Store.latest(profileId)
+        // Ако има скорошни, обобщението е за тях; само стари – показва тях, вместо да е празно.
+        val latest = Recent.latest(profileId).ifEmpty { Store.latest(profileId) }
         return latest.map { (id, pair) ->
             val (now, t) = pair
             val hist = Store.history(profileId, id)

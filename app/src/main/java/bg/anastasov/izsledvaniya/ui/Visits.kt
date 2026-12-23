@@ -73,7 +73,7 @@ fun VisitsScreen() {
 
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            ScreenTop("Прегледи", if (all.isEmpty()) "При лекари и други изследвания" else "${all.size} посещения", Ico.STETH)
+            ScreenTop("Прегледи", if (all.isEmpty()) "При лекари и други изследвания" else if (all.size == 1) "1 посещение" else "${all.size} посещения", Ico.STETH)
             Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (upcoming.isNotEmpty()) {
                     T("Предстоят", 18.sp, 900, C.ink)

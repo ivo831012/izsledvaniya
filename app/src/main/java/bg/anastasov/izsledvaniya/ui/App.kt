@@ -368,7 +368,7 @@ fun App() {
 private fun DataNotice() {
     val text = Store.notice
     if (text.isEmpty()) return
-    Box(Modifier.fillMaxSize().background(C.ink.copy(alpha = 0.5f)).tap(scaleTo = 1f) {}, contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f)).tap(scaleTo = 1f) {}, contentAlignment = Alignment.Center) {
         Column(Modifier.padding(24.dp).clip(RoundedCornerShape(24.dp)).background(C.card).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             T("Проверих данните", 20.sp, 900, C.ink)
             T(text, 15.sp, 500, C.muted, line = 21.sp)

@@ -72,7 +72,7 @@ object HabitsStore {
 object Risk {
     class Result(val title: String, val value: String, val level: Int, val text: String, val missing: List<String> = emptyList())
 
-    private fun last(pid: String, id: String): Double? = Store.history(pid, id).lastOrNull { it.first.text == null }?.first?.let { Units.base(it) }
+    private fun last(pid: String, id: String): Double? = Store.history(pid, id).lastOrNull { it.first.text == null && Recent.ok(it.second.date) }?.first?.let { Units.base(it) }
 
     private fun age(p: Profile): Int? = p.ageAt(LocalDate.now())?.toInt()
 
@@ -91,7 +91,7 @@ object Risk {
         val tc = last(pid, "chol"); if (tc == null) miss += "общ холестерол"
         val hdl = last(pid, "hdl"); if (hdl == null) miss += "HDL"
         if (h?.smoke.isNullOrEmpty()) miss += "пушене (Навици)"
-        if (miss.isNotEmpty()) return Result("Риск за сърцето (SCORE2)", "—", -1, "Липсва: ${miss.joinToString(", ")}.", miss)
+        if (miss.isNotEmpty()) return Result("Риск за сърцето (SCORE2)", "—", -1, "Липсва или е отпреди повече от 2 години: ${miss.joinToString(", ")}.", miss)
         if (a!! < 40 || a > 69) return Result("Риск за сърцето (SCORE2)", "—", -1, "Скалата е за 40–69 години.")
         val smoker = if (h!!.smoke == "yes") 1.0 else 0.0
         val dm = if (diabetic(p, pid)) 1.0 else 0.0
@@ -122,7 +122,7 @@ object Risk {
         val miss = ArrayList<String>()
         if (a == null) miss += "възраст"; if (hgt == null || wgt == null) miss += "ръст и тегло (Профил)"
         if (h == null || h.waist == 0) miss += "талия (Навици)"; if (h?.active == null) miss += "движение (Навици)"
-        if (miss.isNotEmpty()) return Result("Риск от диабет (FINDRISC)", "—", -1, "Липсва: ${miss.joinToString(", ")}.", miss)
+        if (miss.isNotEmpty()) return Result("Риск от диабет (FINDRISC)", "—", -1, "Липсва или е отпреди повече от 2 години: ${miss.joinToString(", ")}.", miss)
         var pts = 0
         pts += when { a!! < 45 -> 0; a < 55 -> 2; a < 65 -> 3; else -> 4 }
         val bmi = wgt!! / ((hgt!! / 100) * (hgt / 100))
@@ -151,7 +151,7 @@ object Risk {
         val p = Store.profile(pid)
         val a = age(p); val ast = last(pid, "ast"); val alt = last(pid, "alt"); val plt = last(pid, "plt")
         val miss = listOfNotNull("възраст".takeIf { a == null }, "АСАТ".takeIf { ast == null }, "АЛАТ".takeIf { alt == null }, "тромбоцити".takeIf { plt == null })
-        if (miss.isNotEmpty()) return Result("Черен дроб (FIB-4)", "—", -1, "Липсва: ${miss.joinToString(", ")}.", miss)
+        if (miss.isNotEmpty()) return Result("Черен дроб (FIB-4)", "—", -1, "Липсва или е отпреди повече от 2 години: ${miss.joinToString(", ")}.", miss)
         if (a!! < 35) return Result("Черен дроб (FIB-4)", "—", -1, "Скалата е за хора над 35 години.")
         val v = a * ast!! / (plt!! * sqrt(alt!!))
         val low = if (a >= 65) 2.0 else 1.3
@@ -179,7 +179,7 @@ object NextTests {
         // 2) Заради лекарствата.
         Store.medsOf(pid).filter { it.end == null }.forEach { m -> MedWatch.due(pid, m.name).forEach { d -> add(d.marker, "заради ${m.name}") } }
         // 3) Последно извън нормата и е време за повторно.
-        Store.latest(pid).forEach { (id, pair) ->
+        Recent.latest(pid).forEach { (id, pair) ->
             val (r, t) = pair
             val s = r.status()
             if (s == Status.LOW || s == Status.HIGH) {
@@ -229,7 +229,7 @@ object Questions {
 
     /** Предложения от данните: отклонения, влошаване, лекарства, взаимодействия. */
     fun suggest(pid: String, specialty: String): List<String> = buildList {
-        val latest = Store.latest(pid)
+        val latest = Recent.latest(pid)
         val bad = latest.filter { (_, p) -> p.first.status() == Status.LOW || p.first.status() == Status.HIGH }
         bad.entries.take(4).forEach { (id, p) ->
             val r = p.first
