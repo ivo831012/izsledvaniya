@@ -1,6 +1,8 @@
 package bg.anastasov.izsledvaniya
 
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performClick
 import bg.anastasov.izsledvaniya.data.*
 import bg.anastasov.izsledvaniya.ui.*
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
@@ -22,9 +24,12 @@ class ShotTest {
 
     private fun shot(name: String, prep: () -> Unit) {
         rule.runOnUiThread(prep)
-        rule.mainClock.advanceTimeBy(3000)
+        repeat(4) { org.robolectric.shadows.ShadowLooper.idleMainLooper(); rule.mainClock.advanceTimeBy(1500) }
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
         captureScreenRoboImage("shots/$name.png")
     }
+
+    private fun tap(s: String) { rule.onAllNodesWithText(s)[0].performClick(); rule.mainClock.advanceTimeBy(1500) }
 
     @Test
     fun all() {
@@ -35,6 +40,7 @@ class ShotTest {
             Intro.show = false
             Store.updateProfile(Store.profile("me").copy(name = "Мария", sex = "f", birthYear = "1960", allergies = "пеницилин"))
             Store.profiles += Profile("m", "Петър", sex = "m", birthYear = "1955")
+            Store.addTest(LabTest("t0", "me", "2021-03-10", "Синево", "Сайт", listOf(r("ldl", 5.9, "mmol/L", null, 3.0), r("hgb", 60.0, "g/L", 120.0, 155.0)), 0))
             Store.addTest(LabTest("t1", "me", today.minusMonths(6).toString(), "Рамус", "Сайт", listOf(r("vitd", 50.0, "nmol/L", 75.0, 250.0), r("k", 4.6, "mmol/L", 3.5, 5.1)), 1))
             Store.addTest(LabTest("t2", "me", today.minusDays(1).toString(), "Цибалаб", "Сайт", listOf(r("vitd", 34.0, "ng/mL", 30.0, 100.0), r("k", 6.4, "mmol/L", 3.5, 5.1), r("glu", 5.2, "mmol/L", 3.9, 6.1)), 2))
             Store.addTest(LabTest("t3", "m", today.minusDays(9).toString(), "Рамус", "Сайт", listOf(r("glu", 5.2, "mmol/L", 3.9, 6.1)), 3))
@@ -59,6 +65,9 @@ class ShotTest {
             shot("07-visits$sfx") { Ui.go(Screen.Visits) }
             shot("08-settings$sfx") { Ui.go(Screen.Settings) }
             shot("09-triage$sfx") { Ui.go(Screen.Triage) }
+            tap("Отравяне"); shot("09b-triage$sfx") { }
+            shot("08b-pass$sfx") { Ui.tab(Screen.Home); Ui.go(Screen.Settings) }
+            tap("Сложи парола"); shot("08c-pass$sfx") { }
             shot("10-family$sfx") { Ui.tab(Screen.Family) }
             shot("11-apt$sfx") { val a = bg.anastasov.izsledvaniya.apt.Apt.state(rule.activity); a.stack = emptyList(); Ui.tab(Screen.Apteka); a.tab = bg.anastasov.izsledvaniya.apt.Tab.MORE }
             shot("12-allergy$sfx") { bg.anastasov.izsledvaniya.apt.Apt.state(rule.activity).open(bg.anastasov.izsledvaniya.apt.Screen.Detail(1)) }
