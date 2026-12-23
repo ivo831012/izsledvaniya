@@ -49,8 +49,10 @@ object Units {
         "fib" to mapOf("mg/dl" to 0.01), "trf" to mapOf("mg/dl" to 0.01),
     )
 
-    private fun factor(id: String, u: String): Double? =
-        if (u == canon(Markers.byId[id]?.unit ?: return null)) 1.0 else factors[id]?.get(u)
+    private fun factor(id: String, u: String): Double? {
+        val base = Markers.byId[id]?.unit ?: return null
+        return if (u == canon(base)) 1.0 else factors[id]?.get(u)
+    }
 
     /** [v] от [from] в [to]; null, ако не знаем как да го превърнем. */
     fun convert(id: String, v: Double, from: String, to: String): Double? {
@@ -74,7 +76,11 @@ object Units {
     }
 
     /** В единицата, която приложението ползва за показателя; null, ако не може да се превърне. */
-    fun base(r: Reading): Double? = if (r.text != null) null else convert(r.markerId, r.value, r.unit, Markers.byId[r.markerId]?.unit ?: return r.value)
+    fun base(r: Reading): Double? {
+        if (r.text != null) return null
+        val unit = Markers.byId[r.markerId]?.unit ?: return r.value
+        return convert(r.markerId, r.value, r.unit, unit)
+    }
 
     /** Всички в единицата на най-новото измерване – за графиките и сравненията. */
     fun same(list: List<Pair<Reading, LabTest>>): List<Pair<Reading, LabTest>> {
