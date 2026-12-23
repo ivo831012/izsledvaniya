@@ -56,7 +56,7 @@ val specialties = listOf(
     "Личен лекар", "Кардиолог", "Ендокринолог", "Гастроентеролог", "Уролог", "Гинеколог", "Дерматолог", "Очен лекар",
     "УНГ", "Невролог", "Ортопед", "Ревматолог", "Пулмолог", "Алерголог", "Психиатър", "Зъболекар", "Педиатър", "Друг"
 )
-val visitKinds = listOf("Преглед", "Ехография", "ЕКГ", "Рентген", "ЯМР / КТ", "Холтер", "Ваксина", "Процедура", "Друго")
+val visitKinds = listOf("Преглед", "Ехография", "ЕКГ", "Рентген", "Мамография", "ЯМР / КТ", "Холтер", "Ваксина", "Процедура", "Друго")
 
 private fun bgDate(iso: String) = iso.split("-").let { if (it.size == 3) "${it[2]}.${it[1]}.${it[0]}" else iso }
 
@@ -67,7 +67,7 @@ fun VisitsScreen() {
     val all = Store.visitsOf(pid)
     var filter by remember { mutableStateOf("") }
     val today = LocalDate.now().toString()
-    val upcoming = all.filter { (it.next ?: "") >= today }.sortedBy { it.next }
+    val upcoming = all.filter { (it.next ?: "") >= today }.sortedBy { it.next + it.nextTime }
     val shown = all.filter { filter.isEmpty() || it.specialty == filter || it.kind == filter }
     val used = (all.map { it.specialty } + all.map { it.kind }.filter { it != "Преглед" }).filter { it.isNotBlank() }.distinct()
 
@@ -84,7 +84,7 @@ fun VisitsScreen() {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(Modifier.weight(1f)) {
-                                T(bgDate(v.next!!), 22.sp, 900, C.paper)
+                                T(bgDate(v.next!!) + (if (v.nextTime.isNotEmpty()) " · ${v.nextTime}" else ""), 22.sp, 900, C.paper)
                                 T(listOf(v.specialty, v.doctor, v.place).filter { it.isNotBlank() }.joinToString(" · "), 13.sp, 500, C.inkSoft, maxLines = 1)
                             }
                             Box(Modifier.clip(CircleShape).background(if (v.booked) C.sky else C.red).padding(horizontal = 10.dp, vertical = 5.dp)) {
@@ -146,6 +146,7 @@ fun VisitScreen(id: String?) {
     var notes by remember { mutableStateOf(v0?.notes ?: "") }
     var next by remember { mutableStateOf(v0?.next?.let { bgDate(it) } ?: "") }
     var booked by remember { mutableStateOf(v0?.booked ?: true) }
+    var time by remember { mutableStateOf(v0?.nextTime ?: "") }
     val files = remember { mutableStateListOf<Attachment>().apply { addAll(v0?.files.orEmpty()) } }
     var confirmDelete by remember { mutableStateOf(false) }
     var saved by remember { mutableStateOf(false) }
@@ -218,11 +219,12 @@ fun VisitScreen(id: String?) {
     fun save() {
         val d = parseDate(date) ?: run { Ui.toast = "Напиши датата като 15.12.2026"; return }
         val n = if (next.isBlank()) null else parseDate(next) ?: run { Ui.toast = "Напиши следващата дата като 15.06.2027"; return }
-        val v = Visit(vid, pid, d, spec, kind, doctor.trim(), place.trim(), reason.trim(), notes.trim(), n, booked, v0?.reminderId, files.toList())
+        val tm = if (n == null || !booked || time.isBlank()) "" else parseTime(time) ?: run { Ui.toast = "Напиши часа като 14:30"; return }
+        val v = Visit(vid, pid, d, spec, kind, doctor.trim(), place.trim(), reason.trim(), notes.trim(), n, booked, v0?.reminderId, files.toList(), tm)
         val go = {
             saved = true
             Store.saveVisit(v)
-            Ui.toast = if (n != null) "Запазено. Ще ти напомня " + (if (booked) "ден преди часа" else "2 седмици преди, за да си запишеш час") else "Запазено"
+            Ui.toast = if (n != null) "Запазено. Ще ти напомня " + (if (booked) (if (tm.isEmpty()) "ден преди часа" else "ден преди и 2 часа преди") else "2 седмици преди, за да си запишеш час") else "Запазено"
             Ui.back()
         }
         if (n != null) ask(go) else go()
@@ -270,7 +272,11 @@ fun VisitScreen(id: String?) {
                     knownDoctors.forEach { d -> Pill(d, false, { doctor = d }) }
                 }
                 Field("Къде (болница, кабинет)", place, { place = it })
-                NoteField("Повод", reason, { reason = it }, "защо отиде: болка, контрол, профилактика…")
+                NoteField(if (kind == "Ваксина") "Коя ваксина" else "Повод", reason, { reason = it }, when (kind) {
+                    "Ваксина" -> "напр. тетанус, грип – така профилактиката знае кое е направено"
+                    "Ехография" -> "на какво: корем, щитовидна, гърди…"
+                    else -> "защо отиде: болка, контрол, профилактика…"
+                })
                 VisitQuestions(vid, pid, spec)
                 Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.weight(1f)) { NoteField("Какво каза лекарят", notes, { notes = it }, "диагноза, заключение, назначено лечение, изследвания за правене") }
@@ -303,7 +309,7 @@ fun VisitScreen(id: String?) {
                         IconTile(Ico.BELL, false)
                         Column(Modifier.weight(1f).padding(start = 12.dp)) {
                             T("Следващо посещение", 16.sp, 700, C.ink)
-                            T(if (next.isBlank()) "Няма" else if (booked) "Напомням ден преди часа" else "Напомням 2 седмици преди, за да си запишеш час", 13.sp, 500, C.muted)
+                            T(if (next.isBlank()) "Няма" else if (booked) (if (time.isBlank()) "Напомням ден преди часа" else "Напомням ден преди и 2 часа преди") else "Напомням 2 седмици преди, за да си запишеш час", 13.sp, 500, C.muted)
                         }
                     }
                     val base = parseDate(date)?.let { LocalDate.parse(it) } ?: LocalDate.now()
@@ -314,11 +320,19 @@ fun VisitScreen(id: String?) {
                         }
                         if (next.isNotBlank()) Pill("Няма", false, { next = "" })
                     }
-                    Field("Дата (ако имаш час — точната)", next, { next = it }, keyboard = KeyboardType.Number)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(Modifier.weight(1.4f)) { Field("Дата", next, { next = it }, keyboard = KeyboardType.Number) }
+                        if (booked) Box(Modifier.weight(1f)) { Field("Час", time, { time = it.filter { c -> c.isDigit() || c == ':' || c == '.' }.take(5) }, keyboard = KeyboardType.Number) }
+                    }
                     if (next.isNotBlank()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Pill("Имам записан час", booked, { booked = true })
                         Pill("Трябва да си запиша", !booked, { booked = false })
                     }
+                    val nd = parseDate(next)
+                    if (nd != null && booked) BigButton("Добави в календара", Ico.CAL, onClick = {
+                        val what = listOf(kind.takeIf { it != "Преглед" } ?: "Преглед", spec, doctor).filter { it.isNotBlank() }.joinToString(" · ")
+                        toCalendar(ctx, what, place, reason, nd, parseTime(time))
+                    }, bg = C.blueSoft, fg = C.blueText)
                 }
 
                 if (v0 != null) {
@@ -374,4 +388,31 @@ fun openFile(ctx: android.content.Context, a: Attachment) {
         val u = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", File(a.path))
         ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(u, a.mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
     }.onFailure { Ui.toast = "Няма приложение, което да отвори този файл" }
+}
+
+/** „14:30“, „14.30“, „1430“ или „9“ → „14:30“ / „09:00“; null, ако не е час. */
+fun parseTime(s: String): String? {
+    val t = s.trim(); if (t.isEmpty()) return null
+    val m = Regex("^(\\d{1,2})[:.](\\d{2})$").find(t) ?: Regex("^(\\d{1,2})(\\d{2})$").find(t)
+    val (h, min) = if (m != null) m.groupValues[1].toInt() to m.groupValues[2].toInt() else (t.toIntOrNull() ?: return null) to 0
+    return if (h in 0..23 && min in 0..59) "%02d:%02d".format(h, min) else null
+}
+
+/** Отваря календара на телефона с попълнен час – записваш го там с едно докосване. */
+private fun toCalendar(ctx: android.content.Context, title: String, place: String, note: String, date: String, time: String?) {
+    val i = Intent(Intent.ACTION_INSERT).setData(android.provider.CalendarContract.Events.CONTENT_URI)
+        .putExtra(android.provider.CalendarContract.Events.TITLE, title)
+        .putExtra(android.provider.CalendarContract.Events.EVENT_LOCATION, place)
+        .putExtra(android.provider.CalendarContract.Events.DESCRIPTION, note)
+    val d = LocalDate.parse(date)
+    if (time == null) {
+        // Целодневните събития се задават в UTC.
+        val ms = d.atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
+        i.putExtra(android.provider.CalendarContract.EXTRA_EVENT_ALL_DAY, true)
+            .putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME, ms).putExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME, ms)
+    } else {
+        val ms = d.atTime(java.time.LocalTime.parse(time)).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        i.putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME, ms).putExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME, ms + 3600_000L)
+    }
+    runCatching { ctx.startActivity(i) }.onFailure { Ui.toast = "Няма приложение за календар" }
 }

@@ -16,10 +16,22 @@ import java.util.zip.ZipOutputStream
  * An old .json backup is still accepted.
  */
 object Backup {
-    fun fileName() = "izsledvaniya-${LocalDate.now()}.zip"
+    fun fileName(pass: String = "") = "izsledvaniya-${LocalDate.now()}." + if (pass.isEmpty()) "zip" else "izs"
 
-    fun write(ctx: Context, out: OutputStream) {
-        ZipOutputStream(out.buffered()).use { z ->
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("backup", Context.MODE_PRIVATE)
+    /** Паролата стои само на телефона (нужна е за седмичното копие) и не влиза в самото копие. */
+    fun password(ctx: Context): String = prefs(ctx).getString("pass", "").orEmpty()
+    fun setPassword(ctx: Context, p: String) { prefs(ctx).edit().putString("pass", p).apply() }
+
+    /** Дали избраният файл е копие с парола. */
+    fun isLocked(open: () -> InputStream?): Boolean = open()?.use { s ->
+        val head = ByteArray(Crypt.headSize); var n = 0
+        while (n < head.size) { val k = s.read(head, n, head.size - n); if (k < 0) break; n += k }
+        n == head.size && Crypt.isOurs(head)
+    } ?: false
+
+    fun write(ctx: Context, out: OutputStream, pass: String = "") {
+        ZipOutputStream((if (pass.isEmpty()) out else Crypt.encrypt(out.buffered(), pass)).buffered()).use { z ->
             z.putNextEntry(ZipEntry("data.json")); z.write(Store.exportText().toByteArray()); z.closeEntry()
             val root = File(ctx.filesDir, "visits")
             root.walkTopDown().filter { it.isFile }.forEach { f ->
@@ -37,14 +49,19 @@ object Backup {
         }
     }
 
-    /** Restores a .zip or an old .json. Returns false if it is not one of ours. */
-    fun read(ctx: Context, open: () -> InputStream?): Boolean {
+    /** Restores a .zip, a locked copy or an old .json. Returns false if it is not one of ours; throws [Crypt.WrongPassword]. */
+    fun read(ctx: Context, pass: String = "", source: () -> InputStream?): Boolean {
+        val open: () -> InputStream? = if (isLocked(source)) ({ source()?.let { Crypt.decrypt(it.buffered(), pass) } }) else source
         val head = open()?.use { s -> ByteArray(2).also { s.read(it) } } ?: return false
         if (!(head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte())) {
             val text = open()?.use { it.readBytes().toString(Charsets.UTF_8) } ?: return false
             return Store.importText(text)
         }
         val tmp = File(ctx.cacheDir, "restore").apply { deleteRecursively(); mkdirs() }
+        try { return readZip(ctx, tmp, open) } finally { tmp.deleteRecursively() }
+    }
+
+    private fun readZip(ctx: Context, tmp: File, open: () -> InputStream?): Boolean {
         var json: String? = null
         open()?.use { s ->
             ZipInputStream(s.buffered()).use { z ->
@@ -75,7 +92,6 @@ object Backup {
                 bg.anastasov.izsledvaniya.apt.AptStore.save(ctx, fixed)
             }
         }
-        tmp.deleteRecursively()
         Store.visits.replaceAll { v -> v.copy(files = v.files.map { a -> a.copy(path = File(root, "${v.id}/${a.name}").absolutePath) }) }
         Store.save()
         return true
@@ -88,8 +104,9 @@ object Backup {
         if (last != null && last.plusDays(7).isAfter(LocalDate.now())) return
         runCatching {
             val dir = DocumentFile.fromTreeUri(ctx, Uri.parse(Store.backupDir)) ?: return
-            val f = dir.createFile("application/zip", fileName().removeSuffix(".zip")) ?: return
-            ctx.contentResolver.openOutputStream(f.uri)?.use { write(ctx, it) }
+            val pass = password(ctx)
+            val f = dir.createFile("application/octet-stream", fileName(pass)) ?: return
+            ctx.contentResolver.openOutputStream(f.uri)?.use { write(ctx, it, pass) }
             dir.listFiles().filter { it.name?.startsWith("izsledvaniya-") == true }.sortedByDescending { it.name }.drop(4).forEach { it.delete() }
             Store.backupLast = LocalDate.now().toString(); Store.save()
         }

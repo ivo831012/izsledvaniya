@@ -44,6 +44,14 @@ fun MoreScreen() {
                     }
                 }
                 Card(Modifier.fillMaxWidth()) {
+                    T("Ако не отбележа дозата", 15.sp, C.ink, 700)
+                    T(if (s.repeat == 0) "Звъни само веднъж" else "Звъни отново на ${s.repeat} минути, до ${Notify.MAX_AGAIN} пъти", 13.sp, C.mute, 500)
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(0 to "Не", 10 to "10 мин", 15 to "15 мин", 30 to "30 мин").forEach { (n, l) -> Chip(l, s.repeat == n) { a.settings { it.copy(repeat = n) } } }
+                    }
+                }
+                Card(Modifier.fillMaxWidth()) {
                     T("Данни", 15.sp, C.ink, 700)
                     T("Хората са профилите от „Семейство“. Всичко се пази само на този телефон.", 13.sp, C.mute, 500)
                     Spacer(Modifier.height(12.dp))

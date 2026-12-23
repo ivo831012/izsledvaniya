@@ -623,7 +623,7 @@ fun ReviewScreen(d: Draft) {
             // Something got worse: say it right away, also in the notification shade.
             bg.anastasov.izsledvaniya.data.Alerts.forTest(t).takeIf { it.isNotEmpty() }?.let { al ->
                 runCatching {
-                    bg.anastasov.izsledvaniya.data.Reminders.notify(ctxR, t.id.hashCode(), "Внимание при изследването от ${dateBg(t.date)}",
+                    bg.anastasov.izsledvaniya.data.Reminders.notify(ctxR, t.id.hashCode(), (if (bg.anastasov.izsledvaniya.data.Critical.fresh(t.date) && bg.anastasov.izsledvaniya.data.Critical.of(t).isNotEmpty()) "Обади се на лекар днес" else "Внимание при изследването от ${dateBg(t.date)}"),
                         al.take(4).joinToString("\n") { it.second } + if (al.size > 4) "\n…и още ${al.size - 4}" else "")
                 }
             }

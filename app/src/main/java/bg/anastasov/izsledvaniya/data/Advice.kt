@@ -65,11 +65,13 @@ object Alerts {
         for (r in t.readings) {
             val bad = r.status() == Status.LOW || r.status() == Status.HIGH
             val hist = Store.history(t.profileId, r.markerId).filter { it.second.date <= t.date && it.second.id != t.id }
-            val prev = hist.lastOrNull()?.first
+            val prev = hist.lastOrNull()?.first?.let { Units.to(it, r.unit) }
             val name = Markers.nameOf(r.markerId)
             val v = (r.text ?: fmt(r.value)) + if (r.unit.isNotEmpty()) " " + r.unit else ""
             val streak = 1 + hist.reversed().takeWhile { it.first.status() == Status.LOW || it.first.status() == Status.HIGH }.size
+            val crit = if (Critical.fresh(t.date)) Critical.of(r) else null
             when {
+                crit != null -> out += Triple(-1, r.markerId, "$name – опасно ${if (crit.high) "висока" else "ниска"} стойност: $v")
                 bad && prev != null && prev.status() == Status.OK -> out += Triple(0, r.markerId, "$name излезе от нормата: $v")
                 bad && streak >= 3 -> out += Triple(1, r.markerId, "$name е извън нормата $streak пъти подред: $v")
                 bad && prev != null && r.text == null && prev.text == null && Insights.distance(r) > Insights.distance(prev) * 1.1 + 0.02 ->

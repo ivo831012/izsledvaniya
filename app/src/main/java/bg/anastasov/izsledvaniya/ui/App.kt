@@ -324,6 +324,7 @@ fun App() {
 
         AddSheet(visible = Ui.sheet, onClose = { Ui.sheet = false })
         CrashCard()
+        DataNotice()
 
         AnimatedVisibility(Intro.show, enter = fadeIn(), exit = fadeOut() + slideOutVertically { -it / 4 }) { IntroOverlay() }
 
@@ -361,6 +362,20 @@ fun App() {
     }
 }
 
+
+/** Ако при зареждане нещо с данните не е било наред – казва се ясно, веднъж. */
+@Composable
+private fun DataNotice() {
+    val text = Store.notice
+    if (text.isEmpty()) return
+    Box(Modifier.fillMaxSize().background(C.ink.copy(alpha = 0.5f)).tap(scaleTo = 1f) {}, contentAlignment = Alignment.Center) {
+        Column(Modifier.padding(24.dp).clip(RoundedCornerShape(24.dp)).background(C.card).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            T("Проверих данните", 20.sp, 900, C.ink)
+            T(text, 15.sp, 500, C.muted, line = 21.sp)
+            BigButton("Разбрах", Ico.CHECK, onClick = { Store.notice = "" }, bg = C.ink, fg = C.paper)
+        }
+    }
+}
 
 /** After a crash: offer to send what happened (only the error, no results). */
 @Composable

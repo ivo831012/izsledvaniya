@@ -102,7 +102,7 @@ class AppState(private val ctx: Context) {
 
     fun take(med: Long, slot: Long, skipped: Boolean = false) {
         change { Logic.take(it, med, slot, skipped) }
-        Notify.cancel(ctx, slot)
+        Notify.settle(ctx, slot)
     }
 
     fun undoTake(med: Long, slot: Long) = change { d ->

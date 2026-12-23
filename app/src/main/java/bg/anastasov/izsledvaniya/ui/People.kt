@@ -44,6 +44,8 @@ fun FamilyScreen() {
     var adding by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf<String?>(null) }
+    var askDelete by remember { mutableStateOf<String?>(null) }
+    val ctx = LocalContext.current
     Column(Modifier.fillMaxSize().imePadding()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             Column(Modifier.statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 22.dp)) {
@@ -88,9 +90,23 @@ fun FamilyScreen() {
                             Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Pill("Запази", true, { if (name.isNotBlank()) Store.renameProfile(p.id, name); editing = null })
                                 if (p.id != "me") Box(
-                                    Modifier.height(40.dp).clip(CircleShape).border(2.dp, C.red, CircleShape).tap { Store.deleteProfile(p.id); editing = null }.padding(horizontal = 16.dp),
+                                    Modifier.height(40.dp).clip(CircleShape).border(2.dp, C.red, CircleShape).tap { askDelete = p.id }.padding(horizontal = 16.dp),
                                     contentAlignment = Alignment.Center
-                                ) { T("Изтрий с изследванията", 14.sp, 700, C.redText) }
+                                ) { T("Изтрий човека", 14.sp, 700, C.redText) }
+                            }
+                            if (askDelete == p.id) Column(
+                                Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.redSoft).padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                val vn = Store.visitsOf(p.id).size
+                                T("Да изтрия ли ${p.name}?", 15.sp, 900, C.redText)
+                                T("С всичко записано: ${tests.size} ${if (tests.size == 1) "изследване" else "изследвания"}" + (if (vn > 0) ", $vn ${if (vn == 1) "преглед" else "прегледа"} с файловете" else "") +
+                                    ", кръвно и навици. Лекарствата остават в аптечката като общи, без напомняния.", 13.sp, 500, C.ink, line = 18.sp)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Pill("Не", false, { askDelete = null })
+                                    Box(Modifier.height(40.dp).clip(CircleShape).background(C.red).tap { askDelete = null; editing = null; deletePerson(ctx, p.id) }
+                                        .padding(horizontal = 16.dp), contentAlignment = Alignment.Center) { T("Изтрий", 14.sp, 700, Color.White) }
+                                }
                             }
                         }
                     }
@@ -116,6 +132,25 @@ fun FamilyScreen() {
         }
         BottomBar(active = "family")
     }
+}
+
+/** Изтрива човека с „Върни“ за 6 секунди; файловете към прегледите се махат чак след това. */
+private fun deletePerson(ctx: android.content.Context, id: String) {
+    val name = Store.profile(id).name
+    val visits = Store.visitsOf(id).map { it.id }
+    val apt = bg.anastasov.izsledvaniya.apt.Apt.state(ctx)
+    val meds = apt.db.meds.filter { it.owner == id }
+    val member = apt.member(id)
+    val back = Store.removeProfile(id) ?: return
+    // Без това напомнянията на изтрития човек щяха да минат към основния профил.
+    apt.change { d -> d.copy(members = d.members.filter { it.id != id }, meds = d.meds.map { if (it.owner == id) it.copy(owner = "", plan = null) else it }) }
+    Ui.deleted("$name – изтрито", {
+        back()
+        apt.change { d ->
+            d.copy(members = if (member != null && d.members.none { it.id == id }) d.members + member else d.members,
+                meds = d.meds.map { m -> meds.firstOrNull { it.id == m.id }?.let { o -> m.copy(owner = o.owner, plan = o.plan) } ?: m })
+        }
+    }) { visits.forEach { java.io.File(ctx.filesDir, "visits/$it").deleteRecursively() } }
 }
 
 @Composable
@@ -198,13 +233,20 @@ private fun BackupSection() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var pending by remember { mutableStateOf<android.net.Uri?>(null) }
+    /** Избраното копие е с парола. */
+    var locked by remember { mutableStateOf(false) }
+    var openPass by remember { mutableStateOf("") }
+    var pass by remember { mutableStateOf(bg.anastasov.izsledvaniya.data.Backup.password(ctx)) }
+    var setPass by remember { mutableStateOf(false) }
+    var p1 by remember { mutableStateOf("") }
+    var p2 by remember { mutableStateOf("") }
     val save = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/zip")
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri ->
         if (uri != null) scope.launch {
             Ui.busy = "Правя копието…"
             val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { ctx.contentResolver.openOutputStream(uri)?.use { bg.anastasov.izsledvaniya.data.Backup.write(ctx, it) } }.isSuccess
+                runCatching { ctx.contentResolver.openOutputStream(uri)?.use { bg.anastasov.izsledvaniya.data.Backup.write(ctx, it, pass) } ?: error("няма достъп") }.isSuccess
             }
             Ui.busy = null
             Ui.toast = if (ok) "Копието е запазено" else "Не успях да запазя копието"
@@ -212,7 +254,12 @@ private fun BackupSection() {
     }
     val open = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
-    ) { uri -> if (uri != null) pending = uri }
+    ) { uri -> if (uri != null) scope.launch {
+        locked = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { bg.anastasov.izsledvaniya.data.Backup.isLocked { ctx.contentResolver.openInputStream(uri) } }.getOrDefault(false)
+        }
+        openPass = ""; pending = uri
+    } }
     // The weekly copy goes into a folder the person picks once.
     val folder = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()
@@ -231,10 +278,33 @@ private fun BackupSection() {
     T("Резервно копие", 18.sp, 900, C.ink, Modifier.padding(top = 12.dp))
     T("Всичко в един файл — хора, изследвания, прегледи със снимките и файловете им, бележки, цели. Паролите за лабораториите не влизат.", 14.sp, 500, C.muted, line = 20.sp)
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        BigButton("Запази", Ico.DOWN, onClick = { save.launch(bg.anastasov.izsledvaniya.data.Backup.fileName()) }, modifier = Modifier.weight(1f), bg = C.ink, fg = C.paper)
-        BigButton("Възстанови", Ico.UPLOAD, onClick = { open.launch(arrayOf("application/zip", "application/json", "text/plain", "application/octet-stream")) }, modifier = Modifier.weight(1f), bg = C.blueSoft, fg = C.blueText)
+        BigButton("Запази", Ico.DOWN, onClick = { save.launch(bg.anastasov.izsledvaniya.data.Backup.fileName(pass)) }, modifier = Modifier.weight(1f), bg = C.ink, fg = C.paper)
+        BigButton("Възстанови", Ico.UPLOAD, onClick = { open.launch(arrayOf("*/*")) }, modifier = Modifier.weight(1f), bg = C.blueSoft, fg = C.blueText)
     }
     val shape = RoundedCornerShape(18.dp)
+    Column(Modifier.fillMaxWidth().clip(shape).background(C.card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        T("Парола за копието", 15.sp, 700, C.ink)
+        T(if (pass.isEmpty()) "Сега копието се отваря от всеки, който има файла. С парола е шифровано – и ръчното, и седмичното."
+            else "Включена. Новите копия се отварят само с нея. По-старите остават без парола, докато не ги изтриеш.", 13.sp, 500, C.muted, line = 18.sp)
+        if (setPass) {
+            Field("Парола (поне 6 знака)", p1, { p1 = it }, secret = true, keyboard = androidx.compose.ui.text.input.KeyboardType.Password)
+            Field("Още веднъж", p2, { p2 = it }, secret = true, keyboard = androidx.compose.ui.text.input.KeyboardType.Password)
+            T("Запиши си я на сигурно място. Ако я забравиш, копието не може да се отвори – и аз не мога да помогна.", 13.sp, 700, C.redText, line = 18.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Pill("Сложи парола", true, {
+                    when {
+                        p1.length < 6 -> Ui.toast = "Паролата е твърде къса"
+                        p1 != p2 -> Ui.toast = "Двете пароли не са еднакви"
+                        else -> { bg.anastasov.izsledvaniya.data.Backup.setPassword(ctx, p1); pass = p1; p1 = ""; p2 = ""; setPass = false; Ui.toast = "Паролата е сложена" }
+                    }
+                })
+                Pill("Отказ", false, { setPass = false; p1 = ""; p2 = "" })
+            }
+        } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Pill(if (pass.isEmpty()) "Сложи парола" else "Смени", true, { setPass = true })
+            if (pass.isNotEmpty()) Pill("Махни", false, { bg.anastasov.izsledvaniya.data.Backup.setPassword(ctx, ""); pass = ""; Ui.toast = "Новите копия ще са без парола" })
+        }
+    }
     Column(Modifier.fillMaxWidth().clip(shape).background(C.card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         T("Автоматично всяка седмица", 15.sp, 700, C.ink)
         T(
@@ -250,17 +320,22 @@ private fun BackupSection() {
     pending?.let { uri ->
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.redSoft).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             T("Да заменя ли сегашните данни с тези от копието?", 15.sp, 700, C.redText)
+            if (locked) Field("Парола на копието", openPass, { openPass = it }, secret = true, keyboard = androidx.compose.ui.text.input.KeyboardType.Password)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill("Не", false, { pending = null })
                 Box(
                     Modifier.height(40.dp).clip(CircleShape).background(C.red).tap {
-                        pending = null
+                        if (locked && openPass.isEmpty()) { Ui.toast = "Напиши паролата на копието"; return@tap }
                         scope.launch {
                             Ui.busy = "Възстановявам…"
-                            val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                runCatching { bg.anastasov.izsledvaniya.data.Backup.read(ctx) { ctx.contentResolver.openInputStream(uri) } }.getOrDefault(false)
+                            val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                runCatching { bg.anastasov.izsledvaniya.data.Backup.read(ctx, openPass) { ctx.contentResolver.openInputStream(uri) } }
                             }
                             Ui.busy = null
+                            if (res.exceptionOrNull() is bg.anastasov.izsledvaniya.data.Crypt.WrongPassword) { Ui.toast = "Грешна парола"; return@launch }
+                            pending = null; openPass = ""
+                            val ok = res.getOrDefault(false)
+                            if (ok) { bg.anastasov.izsledvaniya.apt.Apt.state(ctx).reload(); runCatching { bg.anastasov.izsledvaniya.apt.Notify.schedule(ctx) }; runCatching { bg.anastasov.izsledvaniya.data.Reminders.scheduleVisit(ctx) } }
                             Ui.toast = if (ok) "Възстановено: ${Store.tests.size} изследвания, ${Store.visits.size} прегледа" else "Това не е копие от Изследвания"
                         }
                     }.padding(horizontal = 16.dp),

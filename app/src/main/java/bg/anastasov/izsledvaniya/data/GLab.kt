@@ -185,6 +185,9 @@ object GLab {
                 val t = save(slip.profileId, slip.lab, ref, text(ctx, p), slip.id) ?: return@runCatching
                 val bad = t.readings.count { it.status() == Status.LOW || it.status() == Status.HIGH }
                 val who = Store.profiles.firstOrNull { it.id == slip.profileId }?.name ?: ""
+                val crit = Critical.of(t)
+                if (crit.isNotEmpty()) Reminders.notify(ctx, t.id.hashCode() + 1, "Обади се на лекар днес" + (if (Store.profiles.size > 1) " · $who" else ""),
+                    crit.joinToString("\n") { "${it.name}: ${it.shown}. ${it.why}" })
                 Reminders.notify(ctx, t.id.hashCode(), "Резултатите от ${slip.lab} са готови" + (if (Store.profiles.size > 1) " · $who" else ""),
                     "${t.readings.size} показателя" + (if (bad > 0) ", $bad извън нормата" else ", всички в норма") + ". Отвори „Изследвания“.")
             }

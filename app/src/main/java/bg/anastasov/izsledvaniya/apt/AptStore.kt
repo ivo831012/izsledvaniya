@@ -14,13 +14,26 @@ object AptStore {
 
     fun load(ctx: Context): Db = synchronized(lock) {
         val f = file(ctx)
-        if (!f.exists()) Db() else runCatching { dbOf(f.readText()) }.getOrDefault(Db())
+        val bak = File(f.parentFile, "aptechka.bak.json")
+        if (!f.exists()) return@synchronized Db()
+        runCatching { dbOf(f.readText()) }.getOrNull()?.let { db ->
+            if (!bak.exists() || System.currentTimeMillis() - bak.lastModified() > 20 * 3600_000L) runCatching { f.copyTo(bak, overwrite = true) }
+            return@synchronized db
+        }
+        // Повреден файл: пази се отделно и се връща последното добро копие – никога празна аптечка върху старата.
+        runCatching { f.copyTo(File(f.parentFile, "povreden-${System.currentTimeMillis()}-${f.name}"), overwrite = true) }
+        val old = runCatching { dbOf(bak.readText()) }.getOrNull()
+        bg.anastasov.izsledvaniya.data.Store.notice = if (old != null) "Файлът на аптечката беше повреден. Върнах последното добро копие – провери лекарствата и часовете."
+            else "Файлът на аптечката е повреден и не се отваря. Запазих го на телефона. Ако имаш резервно копие, върни го от Настройки."
+        val db = old ?: Db()
+        save(ctx, db)
+        db
     }
 
     fun save(ctx: Context, db: Db) = synchronized(lock) {
         val f = file(ctx)
         val tmp = File(f.parentFile, f.name + ".tmp")
-        tmp.writeText(db.json())
+        java.io.FileOutputStream(tmp).use { it.write(db.json().toByteArray()); it.flush(); it.fd.sync() }
         tmp.renameTo(f)
         TodayWidget.refresh(ctx)
     }
@@ -83,10 +96,23 @@ object Logic {
         val n = words(name)
         if (n.isEmpty()) return emptyList()
         return db.members.filter { m ->
-            m.allergies.split(Regex("[,;·\\n]+")).map { it.trim().lowercase() }.filter { it.length >= 4 }.any { a ->
+            bg.anastasov.izsledvaniya.data.Allergy.group(m.allergies, name) != null || m.allergies.split(Regex("[,;·\\n]+")).map { it.trim().lowercase() }.filter { it.length >= 4 }.any { a ->
                 n.any { w -> w.startsWith(a.take(5)) || a.startsWith(w.take(5)) }
             }
         }
+    }
+
+    /** „Мария е алергична…“ с причината: името или групата му. */
+    fun allergyText(db: Db, name: String): String? {
+        val who = allergic(db, name).ifEmpty { return null }
+        val g = who.firstNotNullOfOrNull { bg.anastasov.izsledvaniya.data.Allergy.group(it.allergies, name) }
+        return "Внимание, алергия: ${who.joinToString(", ") { it.name }}. " +
+            (if (g != null) "Това лекарство е от групата на $g." else "Записана е алергия към това лекарство.") + " Не го давай, преди да питаш лекар или фармацевт."
+    }
+
+    /** По-слаба връзка: пеницилини ↔ цефалоспорини. */
+    fun allergyHint(db: Db, name: String): String? = db.members.filter { bg.anastasov.izsledvaniya.data.Allergy.cross(it.allergies, name) }.takeIf { it.isNotEmpty() }?.let { l ->
+        "${l.joinToString(", ") { it.name }}: при алергия към пеницилини или цефалоспорини понякога има реакция и към другата група. Питай лекаря."
     }
 
     /** Друго лекарство със същото име (първата дума). */

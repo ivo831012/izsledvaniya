@@ -19,7 +19,9 @@ object Notify {
     const val ACTION_TAKE = "bg.anastasov.izsledvaniya.TAKE"
     const val ACTION_SNOOZE = "bg.anastasov.izsledvaniya.SNOOZE"
     private const val RC_NEXT = 1
-    private const val RC_SNOOZE = 2
+    const val ACTION_SKIP = "bg.anastasov.izsledvaniya.SKIP"
+    /** Колко пъти звъни отново, ако никой не отбележи дозата. */
+    const val MAX_AGAIN = 3
     private const val RC_EXP = 3
 
     fun channels(ctx: Context) {
@@ -55,44 +57,63 @@ object Notify {
         }
     }
 
-    fun snooze(ctx: Context, slot: Long, meds: LongArray, minutes: Int = 15) {
-        val am = ctx.getSystemService(AlarmManager::class.java)
+    /** Отделна аларма за всеки час по разписание, за да не си пречат две близки дози. */
+    private fun rcAgain(slot: Long) = 10_000 + (slot % 20_000).toInt()
+
+    private fun again(ctx: Context, slot: Long, meds: LongArray, minutes: Int, n: Int) {
         val at = System.currentTimeMillis() + minutes * 60_000L
-        val show = PendingIntent.getActivity(ctx, 11, Intent(ctx, bg.anastasov.izsledvaniya.MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        runCatching { am.setAlarmClock(AlarmManager.AlarmClockInfo(at, show), bc(ctx, RC_SNOOZE, ACTION_DOSE) { putExtra("slot", slot); putExtra("meds", meds) }) }
+        val show = PendingIntent.getActivity(ctx, 11, Intent(ctx, bg.anastasov.izsledvaniya.MainActivity::class.java).putExtra("apt", "today"), PendingIntent.FLAG_IMMUTABLE)
+        runCatching {
+            ctx.getSystemService(AlarmManager::class.java).setAlarmClock(AlarmManager.AlarmClockInfo(at, show),
+                bc(ctx, rcAgain(slot), ACTION_DOSE) { putExtra("slot", slot); putExtra("meds", meds); putExtra("again", n) })
+        }
+    }
+
+    /** Спира повторното звънене, щом всички дози за този час са отбелязани. */
+    fun settle(ctx: Context, slot: Long) {
+        val db = AptStore.load(ctx)
+        val left = Slots.day(db, Slots.time(slot).toLocalDate()).any { it.slot == slot && Slots.taken(db, it.med.id, slot) == null }
+        if (!left) { cancel(ctx, slot); runCatching { ctx.getSystemService(AlarmManager::class.java).cancel(bc(ctx, rcAgain(slot), ACTION_DOSE)) } }
+    }
+
+    fun snooze(ctx: Context, slot: Long, meds: LongArray, minutes: Int = 15) {
+        again(ctx, slot, meds, minutes, 0)
         cancel(ctx, slot)
     }
 
     fun cancel(ctx: Context, slot: Long) = runCatching { ctx.getSystemService(NotificationManager::class.java).cancel(slot.toInt()) }
 
     /** Показва напомнянето: известие + екран на цял екран. */
-    fun ring(ctx: Context, slot: Long, only: LongArray?) {
+    fun ring(ctx: Context, slot: Long, only: LongArray?, n: Int = 0) {
         channels(ctx)
         val db = AptStore.load(ctx)
         val doses = Slots.day(db, Slots.time(slot).toLocalDate())
             .filter { it.slot == slot && Slots.taken(db, it.med.id, slot) == null && (only == null || it.med.id in only) }
         if (doses.isEmpty()) return
         val ids = doses.map { it.med.id }.toLongArray()
+        val every = db.settings.repeat
+        if (every > 0 && n < MAX_AGAIN) again(ctx, slot, ids, every, n + 1)
         val full = PendingIntent.getActivity(ctx, slot.toInt(),
             Intent(ctx, DoseActivity::class.java).putExtra("slot", slot).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val names = doses.joinToString(", ") { it.med.name }
         val who = doses.map { it.med.owner }.distinct().singleOrNull()?.takeIf { it.isNotEmpty() }?.let { Logic.ownerName(db, it) }
         val n = Notification.Builder(ctx, CH_DOSE).setSmallIcon(R.drawable.ic_notif)
-            .setContentTitle(if (who != null) "Време за лекарство · $who" else "Време за лекарство")
+            .setContentTitle((if (n > 0) "Още не си отбелязал лекарството" else "Време за лекарство") + (who?.let { " · $it" } ?: ""))
             .setContentText(names)
             .setCategory(Notification.CATEGORY_REMINDER)
             .setContentIntent(full).setFullScreenIntent(full, true)
             .addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, "Изпих го", bc(ctx, 100 + slot.toInt() % 1000, ACTION_TAKE) { putExtra("slot", slot); putExtra("meds", ids) }).build())
             .addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, "След 15 мин", bc(ctx, 2000 + slot.toInt() % 1000, ACTION_SNOOZE) { putExtra("slot", slot); putExtra("meds", ids) }).build())
+            .addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, "Пропускам", bc(ctx, 4000 + slot.toInt() % 1000, ACTION_SKIP) { putExtra("slot", slot); putExtra("meds", ids) }).build())
             .setAutoCancel(true)
             .build()
         runCatching { ctx.getSystemService(NotificationManager::class.java).notify(slot.toInt(), n) }
     }
 
-    fun takeAll(ctx: Context, slot: Long, meds: LongArray) {
-        AptStore.update(ctx) { db -> meds.fold(db) { d, m -> Logic.take(d, m, slot) } }
-        cancel(ctx, slot)
+    fun takeAll(ctx: Context, slot: Long, meds: LongArray, skipped: Boolean = false) {
+        AptStore.update(ctx) { db -> meds.fold(db) { d, m -> Logic.take(d, m, slot, skipped) } }
+        cancel(ctx, slot); settle(ctx, slot)
         schedule(ctx)
     }
 
@@ -132,8 +153,9 @@ class DoseReceiver : BroadcastReceiver() {
         val slot = intent.getLongExtra("slot", 0)
         val meds = intent.getLongArrayExtra("meds")
         when (intent.action) {
-            Notify.ACTION_DOSE -> { if (slot > 0) Notify.ring(ctx, slot, meds); Notify.schedule(ctx) }
+            Notify.ACTION_DOSE -> { if (slot > 0) Notify.ring(ctx, slot, meds, intent.getIntExtra("again", 0)); Notify.schedule(ctx) }
             Notify.ACTION_TAKE -> if (slot > 0 && meds != null) Notify.takeAll(ctx, slot, meds)
+            Notify.ACTION_SKIP -> if (slot > 0 && meds != null) Notify.takeAll(ctx, slot, meds, skipped = true)
             Notify.ACTION_SNOOZE -> if (slot > 0 && meds != null) Notify.snooze(ctx, slot, meds)
         }
     }

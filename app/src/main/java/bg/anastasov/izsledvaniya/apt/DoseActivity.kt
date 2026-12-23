@@ -41,9 +41,15 @@ class DoseActivity : ComponentActivity() {
                 "%d:%02d · %s".format(t.hour, t.minute, Slots.partOfDay(t.hour * 60 + t.minute)) + (who?.let { " · $it" } ?: ""),
                 doses,
                 onTake = { Notify.takeAll(this, slot, doses.map { it.med.id }.toLongArray()); finish() },
+                onSkip = { Notify.takeAll(this, slot, doses.map { it.med.id }.toLongArray(), skipped = true); finish() },
                 onSnooze = { Notify.snooze(this, slot, doses.map { it.med.id }.toLongArray()); finish() }
             )
         }
+    }
+
+    /** Друга доза, докато екранът още стои отворен: показва новата. */
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent); setIntent(intent); recreate()
     }
 
     override fun onDestroy() {
@@ -53,7 +59,7 @@ class DoseActivity : ComponentActivity() {
 }
 
 @Composable
-private fun DoseScreen(title: String, doses: List<Dose>, onTake: () -> Unit, onSnooze: () -> Unit) {
+private fun DoseScreen(title: String, doses: List<Dose>, onTake: () -> Unit, onSkip: () -> Unit, onSnooze: () -> Unit) {
     val p = DarkPal
     val inf = rememberInfiniteTransition(label = "pulse")
     val s by inf.animateFloat(1f, 1.08f, infiniteRepeatable(tween(1600, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "s")
@@ -83,5 +89,6 @@ private fun DoseScreen(title: String, doses: List<Dose>, onTake: () -> Unit, onS
             Modifier.fillMaxWidth().press(onClick = onSnooze).height(60.dp).clip(RoundedCornerShape(30.dp)).background(Color.White.copy(alpha = 0.1f)),
             contentAlignment = Alignment.Center
         ) { T("Напомни след 15 мин", 18.sp, Color.White, 700) }
+        Box(Modifier.padding(top = 6.dp).press(onClick = onSkip).height(48.dp).padding(horizontal = 24.dp), contentAlignment = Alignment.Center) { T("Пропускам тази доза", 16.sp, p.mute, 700) }
     }
 }

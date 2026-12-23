@@ -203,7 +203,7 @@ private fun Favorites(pid: String) {
 
 
 /** Една доза за днес в синята плочка. */
-private class DoseItem(val medId: Long, val slot: Long, val name: String, val time: String, val sub: String, val done: Boolean, val kind: bg.anastasov.izsledvaniya.apt.MedKind)
+private class DoseItem(val medId: Long, val slot: Long, val name: String, val time: String, val sub: String, val done: Boolean, val skipped: Boolean, val kind: bg.anastasov.izsledvaniya.apt.MedKind)
 
 @Composable
 private fun HomeTile(pid: String) {
@@ -221,9 +221,9 @@ private fun HomeTile(pid: String) {
         val t = bg.anastasov.izsledvaniya.apt.Slots.time(d.slot)
         val taken = bg.anastasov.izsledvaniya.apt.Slots.taken(db, d.med.id, d.slot)
         DoseItem(d.med.id, d.slot, d.med.name, "%d:%02d".format(t.hour, t.minute),
-            listOf("${d.amount} ${d.med.form.unit}", d.med.strength).filter { it.isNotBlank() }.joinToString(" · "), taken != null, d.med.kind)
+            listOf("${d.amount} ${d.med.form.unit}", d.med.strength).filter { it.isNotBlank() }.plus(if (taken?.skipped == true) "пропусната" else "").filter { it.isNotBlank() }.joinToString(" · "), taken != null, taken?.skipped == true, d.med.kind)
     }
-    val done = doses.count { it.done }
+    val done = doses.count { it.done && !it.skipped }
     val days = listOf("Понеделник", "Вторник", "Сряда", "Четвъртък", "Петък", "Събота", "Неделя")
     val months = listOf("януари", "февруари", "март", "април", "май", "юни", "юли", "август", "септември", "октомври", "ноември", "декември")
 
@@ -261,7 +261,7 @@ private fun HomeTile(pid: String) {
             13.sp, 800, C.ink, Modifier.padding(top = 22.dp), spacing = 1.sp)
         T(when {
             doses.isEmpty() -> "Днес"
-            done == doses.size -> "Всичко е изпито"
+            doses.all { it.done && !it.skipped } -> "Всичко е изпито"
             else -> "$done от ${doses.size} изпити"
         }, 44.sp, 900, C.ink, Modifier.padding(top = 2.dp), line = 48.sp, spacing = (-1).sp)
 
@@ -291,7 +291,7 @@ private fun HomeTile(pid: String) {
                     Box(
                         Modifier.size(28.dp).clip(CircleShape).background(if (d.done) kc else Color.Transparent).border(2.dp, kc, CircleShape),
                         contentAlignment = Alignment.Center
-                    ) { if (d.done) Icon(Ico.CHECK, Color.White, 16.dp, 3f) }
+                    ) { if (d.done) Icon(if (d.skipped) Ico.CLOSE else Ico.CHECK, Color.White, 16.dp, 3f) }
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
                         T(d.name, 15.sp, 800, if (d.done) C.muted else C.ink, maxLines = 1)
                         T(d.sub, 12.sp, 500, C.muted, maxLines = 1)

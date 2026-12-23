@@ -214,7 +214,9 @@ fun CompareScreen(a: String, b: String?) {
 }
 
 @Composable
-private fun CompareRow(id: String, o: Reading?, n: Reading?, modifier: Modifier) {
+private fun CompareRow(id: String, old: Reading?, n: Reading?, modifier: Modifier) {
+    // Две лаборатории с различни единици: старата стойност в единицата на новата.
+    val o = if (old != null && n != null) bg.anastasov.izsledvaniya.data.Units.to(old, n.unit) else old
     val shape = RoundedCornerShape(16.dp)
     Row(
         modifier.fillMaxWidth().clip(shape).background(C.card).tap(scaleTo = 0.98f) { Ui.go(Screen.Marker(id)) }.padding(horizontal = 16.dp, vertical = 12.dp),

@@ -72,7 +72,7 @@ object HabitsStore {
 object Risk {
     class Result(val title: String, val value: String, val level: Int, val text: String, val missing: List<String> = emptyList())
 
-    private fun last(pid: String, id: String): Double? = Store.history(pid, id).lastOrNull { it.first.text == null }?.first?.value
+    private fun last(pid: String, id: String): Double? = Store.history(pid, id).lastOrNull { it.first.text == null }?.first?.let { Units.base(it) }
 
     private fun age(p: Profile): Int? = p.ageAt(LocalDate.now())?.toInt()
 
@@ -132,7 +132,7 @@ object Risk {
         if (h.active == false) pts += 2
         if (h.veg == false) pts += 1
         if (h.bpMeds == true) pts += 2
-        val sugarEver = h.highSugar == true || Store.history(pid, "glu").any { it.first.value > 6.1 } || Store.history(pid, "hba1c").any { it.first.value >= 5.7 }
+        val sugarEver = h.highSugar == true || Store.history(pid, "glu").any { (Units.base(it.first) ?: 0.0) > 6.1 } || Store.history(pid, "hba1c").any { (Units.base(it.first) ?: 0.0) >= 5.7 }
         if (sugarEver) pts += 5
         pts += when (h.familyDiabetes) { "near" -> 5; "far" -> 3; else -> 0 }
         val (lvl, txt) = when {
