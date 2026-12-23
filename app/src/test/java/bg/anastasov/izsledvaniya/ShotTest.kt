@@ -54,6 +54,13 @@ class ShotTest {
             val s = bg.anastasov.izsledvaniya.apt.Slots.day(a.db, today)
             a.take(1, s[0].slot); a.take(2, s[1].slot, skipped = true)
         }
+        shot("20-fam") { Ui.tab(Screen.Family) }
+        rule.onAllNodes(androidx.compose.ui.test.hasClickAction())[5].performClick(); rule.mainClock.advanceTimeBy(1500)
+        tap("Изтрий човека"); shot("21-del") { }
+        tap("Изтрий"); shot("22-gone") { }
+        check(Store.profiles.size == 1)
+        tap("Върни"); shot("23-back") { }
+        check(Store.profiles.size == 2 && Store.testsOf("m").size == 1)
         for ((sfx, mode) in listOf("" to "light", "-t" to "dark")) {
             rule.runOnUiThread { Theme.set(rule.activity, mode) }
             shot("01-home$sfx") { Ui.tab(Screen.Home) }
