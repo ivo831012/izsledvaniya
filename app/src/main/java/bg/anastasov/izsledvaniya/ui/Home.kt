@@ -40,11 +40,14 @@ import bg.anastasov.izsledvaniya.data.status
 
 /** A body system with its newest readings, for the home grid. */
 class SysSummary(val sys: Sys, val readings: List<Pair<Reading, LabTest>>) {
-    val bad = readings.filter { it.first.status().let { s -> s == Status.LOW || s == Status.HIGH } }
+    /** Само скорошни: стойност отпреди години не е „за внимание“ днес. */
+    val bad = readings.filter { bg.anastasov.izsledvaniya.data.Recent.ok(it.second.date) && it.first.status().let { s -> s == Status.LOW || s == Status.HIGH } }
     val known = readings.count { it.first.status() != Status.UNKNOWN }
     val okCount = readings.count { it.first.status() == Status.OK }
     val isBad get() = bad.isNotEmpty()
+    private val old get() = readings.none { bg.anastasov.izsledvaniya.data.Recent.ok(it.second.date) }
     val note: String get() = when {
+        old -> "Старо изследване"
         bad.size == 1 -> { val r = bad[0].first; (if (r.status() == Status.LOW) "Ниско: " else "Високо: ") + Markers.nameOf(r.markerId) }
         bad.size > 1 -> "${bad.size} за внимание"
         known == 0 -> "${readings.size} без норма"

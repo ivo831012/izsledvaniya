@@ -159,7 +159,7 @@ object Drift {
         }
     }
 
-    fun of(profileId: String): List<Hit> = Store.latest(profileId).keys.mapNotNull { id ->
+    fun of(profileId: String): List<Hit> = Recent.latest(profileId).keys.mapNotNull { id ->
         val hist = Store.history(profileId, id).filter { it.first.text == null }.takeLast(3)
         if (hist.size < 3) return@mapNotNull null
         val p = hist.map { pos(it.first) ?: return@mapNotNull null }

@@ -176,4 +176,21 @@ class SafetyTest {
         assertEquals(1, Store.tests.size); assertEquals(1, Store.visits.size); assertTrue(Store.extra.containsKey("hab:m"))
         assertNull(Store.removeProfile("me"))
     }
+
+    // ---------- старите изследвания не вдигат тревога ----------
+    @Test
+    fun oldTestsStayInHistoryOnly() {
+        val f = File(dir(), "data.json"); f.writeText(data(good)); Store.open(f); Store.tests.clear()
+        fun k(id: String, date: String, v: Double) { Store.tests += LabTest(id, "me", date, "Рамус", "", listOf(r("k", v, "mmol/L", 3.5, 5.1)), 1) }
+        k("a", "2019-03-01", 4.8); k("b", "2020-03-01", 5.3); k("c", "2021-03-01", 6.4)
+        assertEquals(3, Store.history("me", "k").size)
+        assertTrue(bg.anastasov.izsledvaniya.data.Drift.of("me").isEmpty())
+        assertTrue(Critical.now("me").isEmpty())
+        assertTrue(bg.anastasov.izsledvaniya.data.NextTests.of("me").none { it.why == "беше високо" })
+        assertFalse(bg.anastasov.izsledvaniya.data.Recent.news("2021-03-01"))
+        // Същото, но с нов резултат – вече е за внимание.
+        k("d", LocalDate.now().toString(), 6.6)
+        assertEquals(1, bg.anastasov.izsledvaniya.data.Drift.of("me").size)
+        assertEquals(1, Critical.now("me").size)
+    }
 }
