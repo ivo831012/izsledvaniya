@@ -184,13 +184,16 @@ class SafetyTest {
         fun k(id: String, date: String, v: Double) { Store.tests += LabTest(id, "me", date, "Рамус", "", listOf(r("k", v, "mmol/L", 3.5, 5.1)), 1) }
         k("a", "2019-03-01", 4.8); k("b", "2020-03-01", 5.3); k("c", "2021-03-01", 6.4)
         assertEquals(3, Store.history("me", "k").size)
-        assertTrue(bg.anastasov.izsledvaniya.data.Drift.of("me").isEmpty())
+        // Влошавал се е до 2021 – остава като „провери пак“, без тревога.
+        assertTrue(bg.anastasov.izsledvaniya.data.Drift.of("me").single().old)
+        assertTrue(bg.anastasov.izsledvaniya.data.NextTests.of("me").any { it.markerId == "k" && it.why.contains("2021") })
         assertTrue(Critical.now("me").isEmpty())
         assertTrue(bg.anastasov.izsledvaniya.data.NextTests.of("me").none { it.why == "беше високо" })
         assertFalse(bg.anastasov.izsledvaniya.data.Recent.news("2021-03-01"))
         // Същото, но с нов резултат – вече е за внимание.
         k("d", LocalDate.now().toString(), 6.6)
-        assertEquals(1, bg.anastasov.izsledvaniya.data.Drift.of("me").size)
+        // Продължава да се влошава: старите стойности влизат в сметката.
+        assertFalse(bg.anastasov.izsledvaniya.data.Drift.of("me").single().old)
         assertEquals(1, Critical.now("me").size)
     }
 }

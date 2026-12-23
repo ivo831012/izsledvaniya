@@ -130,7 +130,7 @@ object Reminders {
         }
         // Показател, който се влошава 3 поредни пъти — веднъж за всяко ново изследване.
         for (p in Store.profiles) {
-            val hits = runCatching { Drift.of(p.id) }.getOrDefault(emptyList())
+            val hits = runCatching { Drift.of(p.id) }.getOrDefault(emptyList()).filter { !it.old }
             for (h in hits) {
                 val key = "drift:${p.id}:${h.markerId}"
                 if (Store.nudged[key] == h.lastTest.id) continue

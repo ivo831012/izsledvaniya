@@ -146,7 +146,10 @@ object MedWatch {
 
 /** Показател, който 3 поредни изследвания се движи към края на нормата или извън нея. */
 object Drift {
-    class Hit(val markerId: String, val values: List<Double>, val up: Boolean, val outside: Boolean, val lastTest: LabTest)
+    class Hit(val markerId: String, val values: List<Double>, val up: Boolean, val outside: Boolean, val lastTest: LabTest) {
+        /** Влошавал се е до последно, но оттогава не е мерен – не е тревога за днес, а повод да се провери пак. */
+        val old get() = !Recent.ok(lastTest.date)
+    }
 
     /** Къде е стойността спрямо нормата: 0 = средата, ±1 = границата. */
     private fun pos(r: Reading): Double? {
@@ -159,7 +162,7 @@ object Drift {
         }
     }
 
-    fun of(profileId: String): List<Hit> = Recent.latest(profileId).keys.mapNotNull { id ->
+    fun of(profileId: String): List<Hit> = Store.latest(profileId).keys.mapNotNull { id ->
         val hist = Store.history(profileId, id).filter { it.first.text == null }.takeLast(3)
         if (hist.size < 3) return@mapNotNull null
         val p = hist.map { pos(it.first) ?: return@mapNotNull null }
@@ -172,5 +175,5 @@ object Drift {
         val last = hist[2].first
         val outside = (last.lo != null && last.value < last.lo) || (last.hi != null && last.value > last.hi)
         Hit(id, hist.map { it.first.value }, up, outside, hist[2].second)
-    }.sortedByDescending { it.outside }
+    }.sortedWith(compareBy({ it.old }, { !it.outside }))
 }

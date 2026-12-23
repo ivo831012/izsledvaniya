@@ -35,7 +35,9 @@ private fun todos(pid: String): List<Todo> {
         bg.anastasov.izsledvaniya.data.Critical.now(pid).forEach { h ->
             out += Todo(Ico.ALERT, "Обади се на лекар днес: ${h.name} ${h.shown}", h.why, true) { Ui.go(Screen.Marker(h.markerId)) }
         }
-        val drift = runCatching { Drift.of(pid) }.getOrDefault(emptyList())
+        val (stale, drift) = runCatching { Drift.of(pid) }.getOrDefault(emptyList()).partition { it.old }
+        if (stale.isNotEmpty()) out += Todo(Ico.REFRESH, "Провери пак: " + stale.take(3).joinToString(", ") { Markers.nameOf(it.markerId) },
+            "Влошаваше се 3 поредни пъти до ${stale.maxOf { it.lastTest.date }.take(4)} г. и оттогава не е изследвано", false) { Ui.go(Screen.Marker(stale.first().markerId)) }
         if (drift.isNotEmpty()) out += Todo(Ico.UP, "Влошава се: " + drift.take(3).joinToString(", ") { Markers.nameOf(it.markerId) },
             "3 поредни изследвания в лоша посока", drift.any { it.outside }) { Ui.go(Screen.Marker(drift.first().markerId)) }
         val next = NextTests.of(pid)
@@ -138,13 +140,13 @@ fun DoctorScreen(top: Boolean = true) {
 
             val drift = remember(pid, Store.tests.size) { runCatching { Drift.of(pid) }.getOrDefault(emptyList()) }
             if (drift.isNotEmpty()) {
-                T("ВЛОШАВА СЕ 3 ПОРЕДНИ ПЪТИ", 12.sp, 700, C.muted, Modifier.padding(top = 10.dp), spacing = 1.sp)
+                T("3 ПОРЕДНИ ПЪТИ В ЛОША ПОСОКА", 12.sp, 700, C.muted, Modifier.padding(top = 10.dp), spacing = 1.sp)
                 drift.take(6).forEach { h ->
                     val shape = RoundedCornerShape(18.dp)
                     val last = Store.history(pid, h.markerId).lastOrNull()?.first
                     Column(Modifier.fillMaxWidth().soft(shape).clip(shape).background(C.card).tap(scaleTo = 0.98f) { Ui.go(Screen.Marker(h.markerId)) }.padding(14.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            T(Markers.nameOf(h.markerId), 15.sp, 700, C.ink, Modifier.weight(1f), maxLines = 1)
+                            T(Markers.nameOf(h.markerId) + (if (h.old) " · до ${h.lastTest.date.take(4)}" else ""), 15.sp, 700, C.ink, Modifier.weight(1f), maxLines = 1)
                             T(h.values.joinToString(" → ") { fmt(it) } + if (h.up) " ↑" else " ↓", 13.sp, 900, if (h.outside) C.redText else C.blueText)
                         }
                         if (last != null) RangeBar(last, if (h.outside) C.red else C.sky, Modifier.padding(top = 10.dp).fillMaxWidth())

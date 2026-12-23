@@ -175,7 +175,7 @@ object NextTests {
         fun add(id: String, why: String) { if (!out.containsKey(id)) out[id] = why }
         val today = LocalDate.now()
         // 1) Влошава се 3 поредни пъти.
-        runCatching { Drift.of(pid) }.getOrDefault(emptyList()).forEach { add(it.markerId, "влошава се 3 поредни пъти") }
+        runCatching { Drift.of(pid) }.getOrDefault(emptyList()).forEach { add(it.markerId, if (it.old) "влошаваше се до ${it.lastTest.date.take(4)} г. – провери дали продължава" else "влошава се 3 поредни пъти") }
         // 2) Заради лекарствата.
         Store.medsOf(pid).filter { it.end == null }.forEach { m -> MedWatch.due(pid, m.name).forEach { d -> add(d.marker, "заради ${m.name}") } }
         // 3) Последно извън нормата и е време за повторно.
@@ -236,7 +236,7 @@ object Questions {
             add("${Markers.nameOf(id)} е ${if (r.status() == Status.HIGH) "висок" else "нисък"} (${r.text ?: Num.show(r.value)}) – какво означава и трябва ли да се лекува?")
         }
         runCatching { Drift.of(pid) }.getOrDefault(emptyList()).take(2).forEach { d ->
-            add("${Markers.nameOf(d.markerId)} се влошава 3 поредни изследвания – да се притеснявам ли?")
+            add("${Markers.nameOf(d.markerId)} ${if (d.old) "се влошаваше до ${d.lastTest.date.take(4)} г. и не е изследван оттогава – да го пусна ли пак?" else "се влошава 3 поредни изследвания – да се притеснявам ли?"}")
         }
         val taking = Store.medsOf(pid).filter { it.end == null }
         if (taking.isNotEmpty()) add("Взимам ${taking.take(5).joinToString(", ") { it.name }} – да продължа ли така, с тази доза?")
