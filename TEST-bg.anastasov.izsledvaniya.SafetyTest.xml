@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="bg.anastasov.izsledvaniya.SafetyTest" tests="13" skipped="0" failures="0" errors="0" timestamp="2026-12-23T08:47:14" hostname="runnervmee2he" time="1.227">
+  <properties/>
+  <testcase name="brokenFileFallsBackToTheLastGoodCopy" classname="bg.anastasov.izsledvaniya.SafetyTest" time="0.07"/>
+  <testcase name="unitSpellingsAreTheSame" classname="bg.anastasov.izsledvaniya.SafetyTest" time="0.002"/>
+  <testcase name="deletedPersonComesBackWhole" classname="bg.anastasov.izsledvaniya.SafetyTest" time="0.025"/>
+  <testcase name="oneBrokenRecordDoesNotLoseTheRest" classname="bg.anastasov.izsledvaniya.SafetyTest" time="0.008"/>
+  <testcase name="unitsFromTwoLabsBecomeOne" classname="bg.anastasov.izsledvaniya.SafetyTest" time="0.001"/>
+  <testcase name="badBackupLeavesTheCurrentData" classname="bg.anastasov.izsledvaniya.SafetyTest" time="0.001"/>
+  <testcase name="lockedBackupOpensOnlyWithThePassword" classname="bg.anastasov.izsledvaniya.SafetyTest" time="1.069"/>
+  <testcase name="criticalValues" classname="bg.anastasov.izsledvaniya.SafetyTest" time="0.003"/>
+  <testcase name="reminderTitles" classname="bg.anastasov.izsledvaniya.SafetyTest" time="0.01"/>
+  <testcase name="oldTestsStayInHistoryOnly" classname="bg.anastasov.izsledvaniya.SafetyTest" time="0.026"/>
+  <testcase name="fluShotIsNotTetanus" classname="bg.anastasov.izsledvaniya.SafetyTest" time="0.001"/>
+  <testcase name="hourIsReadHoweverItIsTyped" classname="bg.anastasov.izsledvaniya.SafetyTest" time="0.006"/>
+  <testcase name="allergyCoversTheGroup" classname="bg.anastasov.izsledvaniya.SafetyTest" time="0.002"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
