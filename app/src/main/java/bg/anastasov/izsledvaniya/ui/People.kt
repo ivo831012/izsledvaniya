@@ -73,7 +73,7 @@ fun FamilyScreen() {
                                     BloodBadge(p.blood)
                                 }
                                 T(
-                                    if (tests.isEmpty()) "Още няма изследвания" else "${tests.size} изследвания · " + (if (bad == 0) "всичко в норма" else "$bad за внимание"),
+                                    if (tests.isEmpty()) "Още няма изследвания" else "${tests.size} ${if (tests.size == 1) "изследване" else "изследвания"} · " + (if (bad == 0) "всичко в норма" else "$bad за внимание"),
                                     13.sp, 500, if (bad > 0) C.redText else C.muted
                                 )
                             }
@@ -289,7 +289,7 @@ private fun BackupSection() {
         if (setPass) {
             Field("Парола (поне 6 знака)", p1, { p1 = it }, secret = true, keyboard = androidx.compose.ui.text.input.KeyboardType.Password)
             Field("Още веднъж", p2, { p2 = it }, secret = true, keyboard = androidx.compose.ui.text.input.KeyboardType.Password)
-            T("Запиши си я на сигурно място. Ако я забравиш, копието не може да се отвори – и аз не мога да помогна.", 13.sp, 700, C.redText, line = 18.sp)
+            T("Запиши си я на сигурно място. Ако я забравиш, копието не може да се отвори.", 13.sp, 700, C.redText, line = 18.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill("Сложи парола", true, {
                     when {

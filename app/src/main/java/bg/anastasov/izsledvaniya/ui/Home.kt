@@ -53,7 +53,7 @@ class SysSummary(val sys: Sys, val readings: List<Pair<Reading, LabTest>>) {
         known == 0 -> "${readings.size} без норма"
         else -> "$okCount от $known в норма"
     }
-    val score: String get() = if (isBad) "!" else "$okCount/$known"
+    val score: String get() = if (old) "–" else if (isBad) "!" else "$okCount/$known"
     /** Датата на най-новото изследване в тази система – показаното е последният резултат. */
     val lastDate: String get() = readings.maxOfOrNull { it.second.date } ?: ""
 }
