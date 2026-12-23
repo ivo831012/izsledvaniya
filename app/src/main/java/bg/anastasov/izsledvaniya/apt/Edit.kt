@@ -22,7 +22,8 @@ fun EditScreen(start: Med, isNew: Boolean, guesses: List<String> = emptyList()) 
     var m by remember(start.id) { mutableStateOf(start) }
     val now = YearMonth.now()
     val db = a.db
-    val allergic = Logic.allergic(db, m.name)
+    val allergy = Logic.allergyText(db, m.name)
+    val allergyHint = Logic.allergyHint(db, m.name)
     val dup = if (isNew) Logic.duplicate(db, m.name, m.id) else null
 
     Column(Modifier.fillMaxSize().background(C.bg)) {
@@ -106,10 +107,8 @@ fun EditScreen(start: Med, isNew: Boolean, guesses: List<String> = emptyList()) 
             Field(m.strength, { m = m.copy(strength = it) }, "Сила на една " + (if (m.form == Form.CAP) "капсула" else if (m.form == Form.TAB) "таблетка" else "доза"),
                 hint = when (m.kind) { MedKind.MED -> "напр. 500 мг"; MedKind.SUPP -> "напр. 2000 IU, 400 мг"; MedKind.HOMEO -> "напр. 9 CH" })
 
-            if (allergic.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
-                Warn("${allergic.joinToString(", ") { it.name }} ${if (allergic.size == 1) "е алергичен" else "са алергични"} към ${m.name.split(" ").first()}.")
-            }
+            if (allergy != null) { Spacer(Modifier.height(12.dp)); Warn(allergy) }
+            else if (allergyHint != null) { Spacer(Modifier.height(12.dp)); Hint(allergyHint) }
             if (dup != null) {
                 Spacer(Modifier.height(12.dp))
                 Hint("Вече имаш ${dup.name}${if (dup.hasExp) " (до ${dup.expText})" else ""}. Първо ползвай него.")

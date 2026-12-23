@@ -53,8 +53,15 @@ data class Visit(
     val specialty: String = "", val kind: String = "Преглед", val doctor: String = "", val place: String = "",
     val reason: String = "", val notes: String = "",
     val next: String? = null, val booked: Boolean = true, val reminderId: String? = null,
-    val files: List<Attachment> = emptyList()
-)
+    val files: List<Attachment> = emptyList(),
+    /** Часът на следващото посещение „14:30“ (празно = само дата). */
+    val nextTime: String = ""
+) {
+    /** Датата и часът на записания час, ако и двете са ясни. */
+    val at: java.time.LocalDateTime? get() = if (next == null || nextTime.isEmpty()) null else runCatching {
+        java.time.LocalDate.parse(next).atTime(java.time.LocalTime.parse(nextTime))
+    }.getOrNull()
+}
 
 /** Старо „Самочувствие“ – пази се само за резервните копия. */
 data class FeelEntry(val id: String, val profileId: String, val date: String, val v: Map<String, Int>, val note: String = "")
@@ -146,10 +153,9 @@ object Store {
 
     fun init(ctx: Context) {
         app = ctx.applicationContext
-        file = File(ctx.filesDir, "data.json")
         MarkerDb.init(ctx)
         Icd.init(ctx)
-        load()
+        open(File(ctx.filesDir, "data.json"))
         Markers.setLearned(HashMap(learned))
         // Нормите по възраст и пол и за по-старите изследвания (само където лабораторията не е дала).
         runCatching { val before = tests.toList(); tests.replaceAll { withNorms(it) }; if (tests.toList() != before) save() }
@@ -197,9 +203,9 @@ object Store {
         return out
     }
 
-    /** All readings of one marker, oldest first. */
+    /** All readings of one marker, oldest first, in the unit of the newest one (the labs do not agree on units). */
     fun history(profileId: String, markerId: String): List<Pair<Reading, LabTest>> =
-        testsOf(profileId).reversed().mapNotNull { t -> t.readings.firstOrNull { it.markerId == markerId }?.let { it to t } }
+        Units.same(testsOf(profileId).reversed().mapNotNull { t -> t.readings.firstOrNull { it.markerId == markerId }?.let { it to t } })
 
     /** Където лабораторията не е дала норма – тази за възрастта и пола на човека. */
     private fun withNorms(t: LabTest) = runCatching { t.copy(readings = Norms.fill(profile(t.profileId), t.date, t.readings)) }.getOrDefault(t)
@@ -330,12 +336,13 @@ object Store {
             val at = if (v.booked) nd.minusDays(1) else nd.minusDays(14)
             if (at.isAfter(java.time.LocalDate.now().minusDays(1))) {
                 val who = listOf(v.kind.takeIf { it != "Преглед" }, v.specialty.ifBlank { null }, v.doctor.ifBlank { null }).filterNotNull().joinToString(" · ").ifEmpty { "лекар" }
-                val text = if (v.booked) "Утре: $who" + (if (v.place.isNotBlank()) " (${v.place})" else "") else "Запиши си час: $who — до ${v.next.split("-").reversed().joinToString(".")}"
+                val text = if (v.booked) who + (if (v.nextTime.isNotEmpty()) " в ${v.nextTime}" else "") + (if (v.place.isNotBlank()) " (${v.place})" else "") else "Запиши си час: $who — до ${v.next.split("-").reversed().joinToString(".")}"
                 val r = Reminder(id(), v.profileId, at.toString(), text)
                 reminders += r; nv = nv.copy(reminderId = r.id)
             }
         }
         visits.removeAll { it.id == v.id }; visits += nv; save()
+        app?.let { runCatching { Reminders.scheduleVisit(it) } }
     }
     /** Keeps the text read from a visit's file (for search in Документи). */
     fun setFileText(visitId: String, path: String, text: String) {
@@ -400,19 +407,88 @@ object Store {
         save()
     }
 
-    private fun load() {
-        if (!file.exists()) return
-        runCatching { fromJson(JSONObject(file.readText())) }
+    /** Какво се е случило с данните при зареждане – показва се веднъж в приложението. */
+    var notice by mutableStateOf("")
+    /** Записи, които не се прочетоха при последното зареждане. */
+    private var skipped = 0
+
+    /**
+     * Зарежда данните. Един повреден запис не спира останалите; ако целият файл е повреден, се ползва копието от последния добър ден.
+     * Повреденият файл винаги се пази отделно, никога не се презаписва.
+     */
+    @Synchronized
+    internal fun open(f: File) {
+        file = f
+        val bak = File(f.parentFile, "data.bak.json")
+        if (!f.exists() && !bak.exists()) return
+        if (read(f)) {
+            if (skipped > 0) {
+                keepBroken(f)
+                notice = "$skipped ${if (skipped == 1) "запис не се прочете" else "записа не се прочетоха"}. Всичко останало е тук, а оригиналният файл е запазен на телефона."
+                save()
+            } else if (!bak.exists() || System.currentTimeMillis() - bak.lastModified() > 20 * 3600_000L) runCatching { f.copyTo(bak, overwrite = true) }
+            return
+        }
+        val had = f.exists()
+        if (had) keepBroken(f)
+        if (read(bak)) {
+            notice = "Файлът с данните беше повреден. Върнах последното добро копие" +
+                (if (bak.exists()) " от ${dayBg(bak.lastModified())}" else "") + ". Провери дали последните ти записи са тук."
+            save()
+        } else {
+            clear()
+            notice = "Файлът с данните е повреден и не се отваря. Запазих го на телефона. Ако имаш резервно копие, върни го от Настройки."
+        }
+    }
+
+    private fun dayBg(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString().split("-").reversed().joinToString(".")
+
+    private fun keepBroken(f: File) = runCatching {
+        f.copyTo(File(f.parentFile, "povreden-${System.currentTimeMillis()}-${f.name}"), overwrite = true)
+        f.parentFile?.listFiles()?.filter { it.name.startsWith("povreden-") && it.name.endsWith("-" + f.name) }?.sortedByDescending { it.name }?.drop(3)?.forEach { it.delete() }
+    }
+
+    private fun read(f: File): Boolean = f.exists() && runCatching { fromJson(JSONObject(f.readText())) }.isSuccess
+
+    /** Всеки запис поотделно: ако един е повреден, се прескача и се брои. */
+    private inline fun JSONArray.each(use: (JSONObject) -> Unit) {
+        for (i in 0 until length()) try { use(getJSONObject(i)) } catch (e: Exception) { skipped++ }
+    }
+
+    private fun clear() {
+        profiles.clear(); tests.clear(); slips.clear(); reminders.clear(); nudged.clear(); extra.clear(); meds.clear(); vitals.clear(); learned.clear(); learnedNames.clear()
+        glabDone.clear(); donations.clear(); visits.clear(); feel.clear(); screenDone.clear()
+    }
+
+    /** Маха човека с всичко негово; връща как да се върне. Файловете към прегледите се трият отделно, след като изтече „Върни“. */
+    fun removeProfile(id: String): (() -> Unit)? {
+        val i = profiles.indexOfFirst { it.id == id }
+        if (i < 0 || id == "me") return null
+        val p = profiles[i]
+        val t = tests.filter { it.profileId == id }; val s = slips.filter { it.profileId == id }; val r = reminders.filter { it.profileId == id }
+        val fe = feel.filter { it.profileId == id }; val vi = visits.filter { it.profileId == id }; val dn = donations.filter { it.profileId == id }
+        val md = meds.filter { it.profileId == id }; val vt = vitals.filter { it.profileId == id }
+        val keys = vi.map { "q:${it.id}" } + "hab:$id"
+        val ex = extra.filterKeys { it in keys }.toMap()
+        val sc = screenDone.filterKeys { it.startsWith("$id:") }
+        val nd = nudged.filterKeys { it == id || it.contains(":$id:") }
+        ex.keys.forEach { extra.remove(it) }; sc.keys.forEach { screenDone.remove(it) }; nd.keys.forEach { nudged.remove(it) }
+        deleteProfile(id)
+        return {
+            profiles.add(i.coerceAtMost(profiles.size), p)
+            tests += t; slips += s; reminders += r; feel += fe; visits += vi; donations += dn; meds += md; vitals += vt
+            extra.putAll(ex); screenDone.putAll(sc); nudged.putAll(nd); save()
+        }
     }
 
     private fun JSONObject.str(k: String) = optString(k, "")
 
     private fun fromJson(o: JSONObject) {
-        profiles.clear(); tests.clear(); slips.clear(); reminders.clear(); nudged.clear(); extra.clear(); meds.clear(); vitals.clear(); learned.clear(); donations.clear(); visits.clear(); feel.clear(); screenDone.clear()
+        clear(); skipped = 0
         backupDir = o.optString("bkdir"); backupLast = o.optString("bklast")
         o.optJSONObject("screen")?.let { n -> n.keys().forEach { screenDone[it] = n.getString(it) } }
         o.optJSONArray("feel")?.let { a ->
-            for (i in 0 until a.length()) a.getJSONObject(i).let { f ->
+            a.each { f ->
                 val vv = f.optJSONObject("v")?.let { m -> m.keys().asSequence().associateWith { m.getInt(it) } } ?: emptyMap()
                 feel += FeelEntry(f.getString("id"), f.getString("p"), f.getString("d"), vv, f.str("n"))
             }
@@ -422,7 +498,7 @@ object Store {
         learnedNames.clear()
         o.optJSONObject("learnedN")?.let { n -> n.keys().forEach { learnedNames[it] = n.getString(it) } }
         o.optJSONArray("profiles")?.let { a ->
-            for (i in 0 until a.length()) a.getJSONObject(i).let { p ->
+            a.each { p ->
                 val fav = p.optJSONArray("fav")?.let { f -> (0 until f.length()).map { f.getString(it) } } ?: emptyList()
                 val tg = p.optJSONObject("tg")?.let { t ->
                     t.keys().asSequence().associateWith { k -> t.getJSONObject(k).let { it.getDouble("v") to it.optBoolean("below", true) } }
@@ -432,8 +508,7 @@ object Store {
             }
         }
         o.optJSONArray("tests")?.let { a ->
-            for (i in 0 until a.length()) {
-                val t = a.getJSONObject(i)
+            a.each { t ->
                 val rs = t.getJSONArray("r")
                 val readings = (0 until rs.length()).map { j ->
                     val r = rs.getJSONObject(j)
@@ -447,28 +522,28 @@ object Store {
             }
         }
         o.optJSONArray("slips")?.let { a ->
-            for (i in 0 until a.length()) a.getJSONObject(i).let {
+            a.each {
                 slips += Slip(it.getString("id"), it.getString("p"), it.getString("lab"), it.getString("user"), it.getString("pass"), it.optLong("added"), it.optString("test").ifEmpty { null }, it.optBoolean("bad"), it.optLong("try"))
             }
         }
         o.optJSONArray("rem")?.let { a ->
-            for (i in 0 until a.length()) a.getJSONObject(i).let { reminders += Reminder(it.getString("id"), it.getString("p"), it.getString("date"), it.getString("text")) }
+            a.each { reminders += Reminder(it.getString("id"), it.getString("p"), it.getString("date"), it.getString("text")) }
         }
         o.optJSONArray("meds")?.let { a ->
-            for (i in 0 until a.length()) a.getJSONObject(i).let { meds += Med(it.getString("id"), it.getString("p"), it.getString("name"), it.str("dose"), it.getString("start"), it.str("end").ifEmpty { null }) }
+            a.each { meds += Med(it.getString("id"), it.getString("p"), it.getString("name"), it.str("dose"), it.getString("start"), it.str("end").ifEmpty { null }) }
         }
         o.optJSONArray("don")?.let { a ->
-            for (i in 0 until a.length()) a.getJSONObject(i).let { donations += Donation(it.getString("id"), it.getString("p"), it.getString("date"), it.optString("type", "whole"), it.str("place")) }
+            a.each { donations += Donation(it.getString("id"), it.getString("p"), it.getString("date"), it.optString("type", "whole"), it.str("place")) }
         }
         o.optJSONArray("visits")?.let { a ->
-            for (i in 0 until a.length()) a.getJSONObject(i).let { v ->
+            a.each { v ->
                 val fs = v.optJSONArray("files")?.let { f -> (0 until f.length()).map { f.getJSONObject(it).let { x -> Attachment(x.getString("n"), x.getString("p"), x.optString("m"), x.optString("t")) } } } ?: emptyList()
                 visits += Visit(v.getString("id"), v.getString("p"), v.getString("date"), v.str("spec"), v.optString("kind", "Преглед"), v.str("doc"), v.str("place"),
-                    v.str("reason"), v.str("notes"), v.str("next").ifEmpty { null }, v.optBoolean("booked", true), v.str("rem").ifEmpty { null }, fs)
+                    v.str("reason"), v.str("notes"), v.str("next").ifEmpty { null }, v.optBoolean("booked", true), v.str("rem").ifEmpty { null }, fs, v.str("nt"))
             }
         }
         o.optJSONArray("vit")?.let { a ->
-            for (i in 0 until a.length()) a.getJSONObject(i).let {
+            a.each {
                 vitals += Vital(it.getString("id"), it.getString("p"), it.getString("t"), it.getString("k"), it.getDouble("a"), if (it.has("b")) it.getDouble("b") else null, it.str("src"))
             }
         }
@@ -515,7 +590,7 @@ object Store {
         o.put("visits", JSONArray().apply {
             visits.forEach { v ->
                 put(JSONObject().put("id", v.id).put("p", v.profileId).put("date", v.date).put("spec", v.specialty).put("kind", v.kind).put("doc", v.doctor)
-                    .put("place", v.place).put("reason", v.reason).put("notes", v.notes).put("next", v.next ?: "").put("booked", v.booked).put("rem", v.reminderId ?: "")
+                    .put("place", v.place).put("reason", v.reason).put("notes", v.notes).put("next", v.next ?: "").put("booked", v.booked).put("rem", v.reminderId ?: "").put("nt", v.nextTime)
                     .put("files", JSONArray().apply { v.files.forEach { put(JSONObject().put("n", it.name).put("p", it.path).put("m", it.mime).apply { if (it.text.isNotEmpty()) put("t", it.text) }) } }))
             }
         })
@@ -528,9 +603,12 @@ object Store {
         return o
     }
 
+    @Synchronized
     fun save() {
         val tmp = File(file.parentFile, "data.json.tmp")
-        tmp.writeText(toJson().toString())
+        val bytes = toJson().toString().toByteArray()
+        // Докрай на диска, преди да смени стария файл – при внезапно изключване остава единият от двата цял.
+        java.io.FileOutputStream(tmp).use { it.write(bytes); it.flush(); it.fd.sync() }
         tmp.renameTo(file)
     }
 
@@ -544,6 +622,10 @@ object Store {
         val o = JSONObject(text)
         if (!o.has("tests") || !o.has("profiles")) return false
         o.put("bkdir", backupDir).put("bklast", backupLast)
-        fromJson(o); Markers.setLearned(HashMap(learned)); save(); app?.let { moveMedsToApteka(it) }; true
+        // Ако копието се окаже повредено, сегашните данни остават.
+        val before = toJson()
+        try { fromJson(o) } catch (e: Exception) { fromJson(before); return false }
+        if (skipped > 0) notice = "$skipped ${if (skipped == 1) "запис от копието не се прочете" else "записа от копието не се прочетоха"}. Останалото е върнато."
+        Markers.setLearned(HashMap(learned)); save(); app?.let { moveMedsToApteka(it) }; true
     }.getOrDefault(false)
 }

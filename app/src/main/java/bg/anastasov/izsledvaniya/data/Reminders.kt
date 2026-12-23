@@ -31,6 +31,49 @@ object Reminders {
         am.setInexactRepeating(AlarmManager.RTC_WAKEUP, first.timeInMillis, AlarmManager.INTERVAL_HALF_DAY, pi)
     }
 
+    const val ACTION_VISIT = "bg.anastasov.izsledvaniya.VISIT"
+
+    /** Алармата за най-близкия записан час – 2 часа преди него. */
+    fun scheduleVisit(ctx: Context) {
+        val am = ctx.getSystemService(AlarmManager::class.java) ?: return
+        fun pi(id: String) = PendingIntent.getBroadcast(ctx, 8, Intent(ctx, ReminderReceiver::class.java).setAction(ACTION_VISIT).putExtra("visit", id),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        am.cancel(pi(""))
+        val now = java.time.LocalDateTime.now()
+        val (v, at) = Store.visits.filter { it.booked }.mapNotNull { v -> v.at?.minusHours(2)?.let { v to it } }
+            .filter { it.second.isAfter(now) }.minByOrNull { it.second } ?: return
+        val ms = at.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        runCatching { am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, pi(v.id)) }
+            .onFailure { runCatching { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, pi(v.id)) } }
+    }
+
+    fun visitSoon(ctx: Context, id: String) {
+        if (!Store.ready) Store.init(ctx)
+        Store.visits.firstOrNull { it.id == id }?.let { v ->
+            val who = listOf(v.kind.takeIf { it != "Преглед" }, v.specialty.ifBlank { null }, v.doctor.ifBlank { null }).filterNotNull().joinToString(" · ").ifEmpty { "Преглед" }
+            val q = Questions.of(v.id).count { it.answer.isBlank() }
+            notify(ctx, ("soon:" + v.id).hashCode(), "Днес в ${v.nextTime} имаш час" + person(v.profileId),
+                who + (if (v.place.isNotBlank()) " (${v.place})" else "") + (if (q > 0) ". Имаш $q ${if (q == 1) "въпрос" else "въпроса"} към лекаря." else ""))
+        }
+        // Няколко души могат да имат час по едно и също време – следващият се планира отново.
+        scheduleVisit(ctx)
+    }
+
+    private fun person(pid: String) = Store.profiles.firstOrNull { it.id == pid }?.name?.takeIf { Store.profiles.size > 1 }?.let { " · $it" } ?: ""
+
+    /** Заглавието според това за какво е напомнянето: час при лекар, кръводаряване или изследване. */
+    fun title(r: Reminder, v: Visit?, today: LocalDate): String = when {
+        v != null && !v.booked -> "Запиши си час при лекар"
+        v?.next != null -> when (java.time.temporal.ChronoUnit.DAYS.between(today, LocalDate.parse(v.next))) {
+            0L -> "Днес имаш час"
+            1L -> "Утре имаш час"
+            else -> "Имаш час на ${v.next.split("-").reversed().joinToString(".")}"
+        }
+        r.text.contains("дариш кръв") -> "Можеш да дариш кръв"
+        r.text.startsWith("Изследвай") -> "Време е за изследване"
+        else -> "Напомняне"
+    }
+
     private fun channel(ctx: Context) {
         if (Build.VERSION.SDK_INT >= 26) {
             ctx.getSystemService(NotificationManager::class.java)?.createNotificationChannel(
@@ -60,8 +103,10 @@ object Reminders {
         for (r in Store.reminders) {
             val key = "r:" + r.id
             if (!LocalDate.parse(r.date).isAfter(today) && Store.nudged[key] == null) {
-                val who = Store.profiles.firstOrNull { it.id == r.profileId }?.name ?: ""
-                notify(ctx, r.id.hashCode(), "Време е за изследване" + (if (Store.profiles.size > 1) " · $who" else ""), r.text)
+                val v = Store.visits.firstOrNull { it.reminderId == r.id }
+                // Старите напомняния пазят „Утре: “ в текста; денят вече е в заглавието. Минал час не се обявява.
+                if (v == null || !v.booked || v.next == null || v.next >= today.toString())
+                    notify(ctx, r.id.hashCode(), title(r, v, today) + person(r.profileId), r.text.removePrefix("Утре: "))
                 Store.nudged[key] = today.toString(); changed = true
             }
         }
@@ -132,6 +177,9 @@ class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == "android.intent.action.MY_PACKAGE_REPLACED") {
             Reminders.schedule(ctx)
+            runCatching { if (!Store.ready) Store.init(ctx); Reminders.scheduleVisit(ctx) }
+        } else if (intent.action == Reminders.ACTION_VISIT) {
+            Reminders.visitSoon(ctx, intent.getStringExtra("visit").orEmpty())
         } else {
             Reminders.check(ctx)
             // Waiting lab slips are checked over the network: keep the receiver alive until done.

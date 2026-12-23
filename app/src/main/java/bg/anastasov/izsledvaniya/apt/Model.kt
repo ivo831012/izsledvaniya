@@ -108,6 +108,8 @@ data class Settings(
     val notified: Map<Long, Int> = emptyMap(),
     val known: Map<String, String> = emptyMap(),
     val askedNotif: Boolean = false,
+    /** Ако дозата не се отбележи – пак след толкова минути, до 3 пъти (0 = не повтаряй). */
+    val repeat: Int = 15,
 )
 
 data class Db(
@@ -160,7 +162,7 @@ fun Db.json(): String = JSONObject().apply {
     put("takes", JSONArray().apply { takes.forEach { put(JSONObject().put("m", it.med).put("s", it.slot).put("a", it.at).put("k", it.skipped)) } })
     put("settings", JSONObject().apply {
         put("theme", settings.theme); put("expiryAlerts", settings.expiryAlerts); put("alertHour", settings.alertHour)
-        put("askedNotif", settings.askedNotif)
+        put("askedNotif", settings.askedNotif); put("repeat", settings.repeat)
         put("notified", JSONObject().apply { settings.notified.forEach { (k, v) -> put(k.toString(), v) } })
         put("known", JSONObject().apply { settings.known.forEach { (k, v) -> put(k, v) } })
     })
@@ -184,7 +186,7 @@ fun dbOf(text: String): Db {
     so.optJSONObject("known")?.let { n -> n.keys().forEach { k -> known[k] = n.optString(k) } }
     return Db(
         meds, used, members, takes,
-        Settings(so.optInt("theme"), so.optBoolean("expiryAlerts", true), so.optInt("alertHour", 10), notified, known, so.optBoolean("askedNotif"))
+        Settings(so.optInt("theme"), so.optBoolean("expiryAlerts", true), so.optInt("alertHour", 10), notified, known, so.optBoolean("askedNotif"), so.optInt("repeat", 15))
     )
 }
 

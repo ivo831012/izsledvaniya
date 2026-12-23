@@ -120,6 +120,7 @@ fun MarkerScreen(id: String) {
 
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (Markers.isCustom(id)) UnknownCard(id, hist.lastOrNull()?.second)
+            if (last != null) CriticalCard(listOf(last), hist.last().second.date, pid)
             if (last != null) BigValue(last, hist)
             if (id == "glu") Store.vitalsOf(pid, "glucose").takeIf { it.isNotEmpty() }?.let { home ->
                 val from = LocalDate.now().minusDays(30).toString()
@@ -175,7 +176,9 @@ fun MarkerScreen(id: String) {
 
             if (hist.isNotEmpty()) {
                 T("Всички измервания", 18.sp, 900, C.ink, Modifier.padding(top = 6.dp))
-                hist.reversed().forEachIndexed { i, (r, t) ->
+                hist.reversed().forEachIndexed { i, (conv, t) ->
+                    // В списъка – както го е написала лабораторията; в графиката всичко е в една единица.
+                    val r = t.readings.firstOrNull { it.markerId == id } ?: conv
                     val shape = RoundedCornerShape(18.dp)
                     Row(
                         Modifier.fillMaxWidth().appear(i).soft(shape).clip(shape).background(C.card).tap(scaleTo = 0.98f) { Ui.go(Screen.Test(t.id)) }

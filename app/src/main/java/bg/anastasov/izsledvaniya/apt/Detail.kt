@@ -49,7 +49,8 @@ fun DetailScreen(id: Long) {
     val e = m.state(a.today)
     val (fg, bg) = stateColors(e)
     var confirm by remember { mutableStateOf(false) }
-    val allergic = Logic.allergic(db, m.name)
+    val allergy = Logic.allergyText(db, m.name)
+    val allergyHint = Logic.allergyHint(db, m.name)
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val main = MainStore
     // За кого гледаме: собственика, а за общите – текущия профил.
@@ -92,10 +93,8 @@ fun DetailScreen(id: Long) {
                     }
                 }
 
-                if (allergic.isNotEmpty()) {
-                    Spacer(Modifier.height(14.dp))
-                    Warn("Внимание: ${allergic.joinToString(", ") { it.name }} ${if (allergic.size == 1) "е алергичен" else "са алергични"} към това лекарство.")
-                }
+                if (allergy != null) { Spacer(Modifier.height(14.dp)); Warn(allergy) }
+                else if (allergyHint != null) { Spacer(Modifier.height(14.dp)); Hint(allergyHint) }
                 if (e == Exp.EXPIRED) {
                     Spacer(Modifier.height(14.dp))
                     Warn("Срокът е изтекъл. Не го пий – занеси го в аптека за унищожаване.")

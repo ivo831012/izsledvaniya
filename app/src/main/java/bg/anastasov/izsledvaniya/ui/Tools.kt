@@ -221,51 +221,56 @@ fun MarkerPicker(hint: String, onClose: () -> Unit, onPick: (String) -> Unit) {
 
 @Composable
 fun ToolsGrid(pid: String, modifier: Modifier = Modifier) {
+    val today = LocalDate.now()
     val bp = Store.vitalsOf(pid, "bp").lastOrNull()
     val w = Store.vitalsOf(pid, "weight").lastOrNull()
     val meds = Store.medsOf(pid).count { it.end == null }
-    val today = LocalDate.now()
+    val donate = bg.anastasov.izsledvaniya.data.Donor.next(pid)
+    val vs = Store.visitsOf(pid)
+    val docs = vs.sumOf { it.files.size }
+    val due = bg.anastasov.izsledvaniya.data.Screening.dueCount(pid)
+    val pa = Store.profile(pid).ageAt(today)
+
+    val health = buildList {
+        add(Tool(Ico.HEART, "Кръвно и тегло", listOfNotNull(bp?.let { "${fmt(it.a)}/${fmt(it.b ?: 0.0)}" }, w?.let { "${fmt(it.a)} кг" }).joinToString(" · ").ifEmpty { "Запиши или вземи" }) { Ui.go(Screen.Vitals) })
+        add(Tool(Ico.FLASK, "За изследване", "Следващо и пакети") { Ui.go(Screen.NextTests) })
+        add(Tool(Ico.SMILE, "Навици", HabitsStore.of(pid)?.date?.takeIf { it.isNotEmpty() }?.let { "Последно ${dateBg(it)}" } ?: "Веднъж месечно") { Ui.go(Screen.Habits) })
+        add(Tool(Ico.DROP, "Кръводаряване", when { donate == null -> "Кога и как влияе"; !donate.isAfter(today) -> "Можеш да дариш"; else -> "След ${dateBg(donate.toString())}" }) { Ui.go(Screen.Donations) })
+        // Растеж – за деца (и когато възрастта още не е въведена).
+        if (pa == null || pa < Growth.MAX_AGE) add(Tool(Ico.UP, "Растеж", Store.vitalsOf(pid, "height").lastOrNull()?.let { "${fmt(it.a)} см · ${dateBg(it.time.take(10))}" } ?: "Ръст и тегло на дете") { Ui.go(Screen.Growth) })
+    }
+    val doctors = listOf(
+        Tool(Ico.STETH, "Прегледи", if (vs.isEmpty()) "При лекари, с файлове" else "${vs.size} · последен ${dateBg(vs.first().date)}") { Ui.go(Screen.Visits) },
+        Tool(Ico.FILE, "Документи", if (docs == 0) "Епикризи, рецепти" else "$docs ${if (docs == 1) "файл" else "файла"} · търсене") { Ui.go(Screen.Docs) },
+        Tool(Ico.SHIELD, "Профилактика", if (due == 0) "Всичко е навреме" else "$due за правене") { Ui.go(Screen.Screening) },
+        Tool(Ico.ALERT, "Спешно ли е?", "Вкъщи, лекар или 112") { Ui.go(Screen.Triage) },
+    )
+    val pills = listOf(
+        Tool(Ico.PILL, "Приемам", if (meds == 0) "Какво и от кога" else "$meds в момента") { openTaking() },
+        Tool(Ico.CAL, "Календар", "Какво кога си пил") { Ui.go(Screen.MedCal) },
+    )
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         NextVisit(pid)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ToolTile(Ico.HEART, "Кръвно и тегло",
-                listOfNotNull(bp?.let { "${fmt(it.a)}/${fmt(it.b ?: 0.0)}" }, w?.let { "${fmt(it.a)} кг" }).joinToString(" · ").ifEmpty { "Запиши или вземи от телефона" },
-                Modifier.weight(1f).appear(0)) { Ui.go(Screen.Vitals) }
-            ToolTile(Ico.PILL, "Лекарства", if (meds == 0) "Какво взимаш и от кога" else "$meds в момента", Modifier.weight(1f).appear(1)) { openTaking() }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            val next = bg.anastasov.izsledvaniya.data.Donor.next(pid)
-            ToolTile(Ico.DROP, "Кръводаряване",
-                when { next == null -> "Кога и как влияе"; !next.isAfter(LocalDate.now()) -> "Можеш да дариш"; else -> "След ${dateBg(next.toString())}" },
-                Modifier.weight(1f).appear(2)) { Ui.go(Screen.Donations) }
-            val vs = Store.visitsOf(pid)
-            ToolTile(Ico.STETH, "Прегледи", if (vs.isEmpty()) "При лекари, с файлове" else "${vs.size} · последен ${dateBg(vs.first().date)}", Modifier.weight(1f).appear(3)) { Ui.go(Screen.Visits) }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            val due = bg.anastasov.izsledvaniya.data.Screening.dueCount(pid)
-            ToolTile(Ico.SHIELD, "Профилактика", if (due == 0) "Всичко е навреме" else "$due за правене", Modifier.weight(1f).appear(4)) { Ui.go(Screen.Screening) }
-            val docs = Store.visitsOf(pid).sumOf { it.files.size }
-            ToolTile(Ico.FILE, "Документи", if (docs == 0) "Епикризи, направления, рецепти" else "$docs файла · търсене", Modifier.weight(1f).appear(5)) { Ui.go(Screen.Docs) }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ToolTile(Ico.DOCTOR, "Какво да правя сега", "Важно, обобщение, изследвания", Modifier.weight(1f).appear(6)) { Ui.go(Screen.Doctor) }
-            ToolTile(Ico.ALERT, "Какво да правя при…", "Кога вкъщи, кога 112", Modifier.weight(1f).appear(7)) { Ui.go(Screen.Triage) }
-        }
-        // Растеж – за деца (и когато възрастта още не е въведена).
-        val pa = Store.profile(pid).ageAt(LocalDate.now())
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ToolTile(Ico.CAL, "Календар на приема", "Какво кога си пил", Modifier.weight(1f).appear(8)) { Ui.go(Screen.MedCal) }
-            ToolTile(Ico.SMILE, "Навици", HabitsStore.of(pid)?.date?.let { "Последно ${dateBg(it)}" } ?: "Веднъж месечно", Modifier.weight(1f).appear(8)) { Ui.go(Screen.Habits) }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (pa == null || pa < Growth.MAX_AGE) {
-                val last = Store.vitalsOf(pid, "height").lastOrNull()
-                ToolTile(Ico.UP, "Растеж", last?.let { "${fmt(it.a)} см · ${dateBg(it.time.take(10))}" } ?: "Ръст и тегло на детето", Modifier.weight(1f).appear(9)) { Ui.go(Screen.Growth) }
-            }
-            ToolTile(Ico.FLASK, "Какво да изследвам", "Следващо изследване и пакети", Modifier.weight(1f).appear(9)) { Ui.go(Screen.NextTests) }
-        }
+        ToolGroup("Здраве", health, 0)
+        ToolGroup("Лекари и документи", doctors, health.size)
+        ToolGroup("Лекарства", pills, health.size + doctors.size)
         // Калкулаторите са за любопитните – изчисленията вече излизат сами в изследването.
         T("Калкулатори и смяна на единици  →", 14.sp, 700, C.blueText, Modifier.align(Alignment.CenterHorizontally).tap { Ui.go(Screen.Calc) }.padding(10.dp))
+    }
+}
+
+private class Tool(val icon: String, val title: String, val sub: String, val go: () -> Unit)
+
+/** Заглавие и плочки по две на ред; ако са нечетен брой, последната е на цял ред. */
+@Composable
+private fun ToolGroup(title: String, tools: List<Tool>, start: Int) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        T(title, 18.sp, 900, C.ink, Modifier.padding(top = 8.dp))
+        tools.chunked(2).forEachIndexed { row, pair ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                pair.forEachIndexed { i, t -> ToolTile(t.icon, t.title, t.sub, Modifier.weight(1f).appear(start + row * 2 + i), t.go) }
+            }
+        }
     }
 }
 
@@ -603,15 +608,17 @@ fun VitalsScreen() {
             // Health Connect
             Column(Modifier.fillMaxWidth().clip(shape).background(C.blueSoft).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 T("От Samsung Health, Mi Fitness, часовник, кантар", 16.sp, 900, C.ink)
-                T("Health Connect събира данните от приложенията за здраве на телефона. Взимам кръвно, тегло, пулс в покой, крачки, активни калории и сън — и ги отчитам в съветите.", 13.sp, 500, C.muted, line = 18.sp)
+                T("Health Connect събира данните от приложенията за здраве на телефона. Взимам кръвно, тегло, пулс в покой, крачки, активни калории и сън — и ги отчитам в съветите. Разреши и „минали данни“, за да взема и по-старите от 30 дни.", 13.sp, 500, C.muted, line = 18.sp)
                 if (hcAvailable) BigButton("Вземи от Health Connect", Ico.DOWN, onClick = {
                     scope.launch {
-                        if (Health.granted(ctx).containsAll(Health.permissions)) {
+                        val have = Health.granted(ctx)
+                        // Разрешението за по-старите данни се иска веднъж; без него идват само последните 30 дни.
+                        if (have.containsAll(Health.permissions) && (Health.HISTORY in have || Store.extra["hcHistory"] != null)) {
                             Ui.busy = "Взимам данните…"
                             val n = runCatching { Health.import(ctx, pid) }.getOrDefault(-1)
                             Ui.busy = null
                             Ui.toast = when { n < 0 -> "Не успях да прочета Health Connect"; n == 0 -> "Няма нови записи"; else -> "Добавих $n записа" }
-                        } else perm.launch(Health.permissions)
+                        } else { Store.setExtra("hcHistory", "1"); perm.launch(Health.permissions + Health.HISTORY) }
                     }
                 }, bg = C.ink, fg = C.paper)
                 else BigButton("Инсталирай Health Connect", Ico.DOWN, onClick = {
@@ -868,7 +875,7 @@ fun NextVisit(pid: String, modifier: Modifier = Modifier) {
             ) {
                 Icon(Ico.STETH, C.sky, 24.dp)
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                    T((if (v.booked) "Час на " else "Запиши час до ") + dateBg(v.next!!), 16.sp, 900, C.paper)
+                    T((if (v.booked) "Час на " else "Запиши час до ") + dateBg(v.next!!) + (if (v.nextTime.isNotEmpty()) " в ${v.nextTime}" else ""), 16.sp, 900, C.paper)
                     T(listOf(v.specialty, v.doctor).filter { it.isNotBlank() }.joinToString(" · ").ifEmpty { v.kind }, 13.sp, 500, C.inkSoft, maxLines = 1)
                 }
             }
@@ -885,7 +892,7 @@ fun ToolsScreen() {
             Column(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 18.dp)) {
                 T(Store.profile(pid).name, 13.sp, 700, C.muted)
                 T("Инструменти", 28.sp, 900, C.ink)
-                T("Кръвно, лекарства, прегледи, дарения и сметки", 14.sp, 500, C.muted, Modifier.padding(top = 2.dp))
+                T("Здраве, лекари и лекарства на едно място", 14.sp, 500, C.muted, Modifier.padding(top = 2.dp))
             }
             ToolsGrid(pid, Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp))
             Spacer(Modifier.height(24.dp))

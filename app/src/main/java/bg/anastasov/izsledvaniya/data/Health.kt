@@ -39,6 +39,19 @@ object Health {
         HealthPermission.getReadPermission(OxygenSaturationRecord::class)
     )
 
+    /** Без него Health Connect дава само последните 30 дни. По-старите телефони може да не го имат – затова е отделно. */
+    const val HISTORY = "android.permission.health.READ_HEALTH_DATA_HISTORY"
+
+    /** Всички записи, страница по страница (наведнъж се дават най-много 1000, от най-старите). */
+    private suspend inline fun <reified T : androidx.health.connect.client.records.Record> readAll(c: HealthConnectClient, range: TimeRangeFilter): List<T> {
+        val out = ArrayList<T>(); var token: String? = null
+        do {
+            val r = c.readRecords(ReadRecordsRequest(recordType = T::class, timeRangeFilter = range, pageToken = token))
+            out += r.records; token = r.pageToken
+        } while (!token.isNullOrEmpty() && out.size < 20_000)
+        return out
+    }
+
     fun available(ctx: Context) = HealthConnectClient.getSdkStatus(ctx) == HealthConnectClient.SDK_AVAILABLE
 
     suspend fun granted(ctx: Context): Set<String> =
@@ -53,17 +66,17 @@ object Health {
         val range = TimeRangeFilter.after(Instant.now().minus(730, ChronoUnit.DAYS))
         val out = ArrayList<Vital>()
         if (HealthPermission.getReadPermission(BloodPressureRecord::class) in ok) runCatching {
-            c.readRecords(ReadRecordsRequest(BloodPressureRecord::class, range)).records.forEach {
+            readAll<BloodPressureRecord>(c, range).forEach {
                 out += Vital(Store.id(), pid, local(it.time), "bp", it.systolic.inMillimetersOfMercury, it.diastolic.inMillimetersOfMercury, "Health Connect")
             }
         }
         if (HealthPermission.getReadPermission(WeightRecord::class) in ok) runCatching {
-            c.readRecords(ReadRecordsRequest(WeightRecord::class, range)).records.forEach {
+            readAll<WeightRecord>(c, range).forEach {
                 out += Vital(Store.id(), pid, local(it.time), "weight", Math.round(it.weight.inKilograms * 10) / 10.0, null, "Health Connect")
             }
         }
         if (HealthPermission.getReadPermission(RestingHeartRateRecord::class) in ok) runCatching {
-            c.readRecords(ReadRecordsRequest(RestingHeartRateRecord::class, range)).records.forEach {
+            readAll<RestingHeartRateRecord>(c, range).forEach {
                 out += Vital(Store.id(), pid, local(it.time), "pulse", it.beatsPerMinute.toDouble(), null, "Health Connect")
             }
         }
@@ -86,12 +99,12 @@ object Health {
         // A watch without "resting heart rate": the lowest pulse of the day is the closest to it.
         if (out.none { it.kind == "pulse" }) daily(HealthPermission.getReadPermission(HeartRateRecord::class), HeartRateRecord.BPM_MIN, "pulse") { it.toDouble() }
         if (HealthPermission.getReadPermission(BloodGlucoseRecord::class) in ok) runCatching {
-            c.readRecords(ReadRecordsRequest(BloodGlucoseRecord::class, range)).records.forEach {
+            readAll<BloodGlucoseRecord>(c, range).forEach {
                 out += Vital(Store.id(), pid, local(it.time), "glucose", Math.round(it.level.inMillimolesPerLiter * 10) / 10.0, null, "Health Connect")
             }
         }
         if (HealthPermission.getReadPermission(OxygenSaturationRecord::class) in ok) runCatching {
-            c.readRecords(ReadRecordsRequest(OxygenSaturationRecord::class, range)).records.forEach {
+            readAll<OxygenSaturationRecord>(c, range).forEach {
                 out += Vital(Store.id(), pid, local(it.time), "spo2", it.percentage.value, null, "Health Connect")
             }
         }

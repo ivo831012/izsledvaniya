@@ -58,9 +58,9 @@ class TodayWidget : AppWidgetProvider() {
 
             val v = RemoteViews(ctx.packageName, R.layout.widget_today)
             v.setTextViewText(R.id.title, "Днес")
-            v.setTextViewText(R.id.count, if (doses.isEmpty()) "" else "${doses.size - left.size} от ${doses.size} изпити")
+            v.setTextViewText(R.id.count, if (doses.isEmpty()) "" else "${doses.count { d -> Slots.taken(db, d.med.id, d.slot)?.skipped == false }} от ${doses.size} изпити")
             v.setViewVisibility(R.id.empty, if (shown.isEmpty()) View.VISIBLE else View.GONE)
-            v.setTextViewText(R.id.empty, if (doses.isEmpty()) "Няма лекарства с напомняне" else "Всичко за днес е изпито ✓")
+            v.setTextViewText(R.id.empty, if (doses.isEmpty()) "Няма лекарства с напомняне" else "Всичко за днес е отбелязано ✓")
             rows.forEachIndexed { i, r ->
                 val d = shown.getOrNull(i)
                 if (d == null) { v.setViewVisibility(r[0], View.GONE); return@forEachIndexed }
@@ -82,7 +82,7 @@ class TodayWidget : AppWidgetProvider() {
             if (visit != null) {
                 val d = visit.next!!.split("-").reversed().joinToString(".")
                 v.setViewVisibility(R.id.visit, View.VISIBLE)
-                v.setTextViewText(R.id.visit, "Преглед $d · " + listOf(visit.specialty, visit.doctor).filter { it.isNotBlank() }.joinToString(" · ").ifEmpty { visit.kind })
+                v.setTextViewText(R.id.visit, "Преглед $d" + (if (visit.nextTime.isNotEmpty()) " в ${visit.nextTime}" else "") + " · " + listOf(visit.specialty, visit.doctor).filter { it.isNotBlank() }.joinToString(" · ").ifEmpty { visit.kind })
             } else v.setViewVisibility(R.id.visit, View.GONE)
 
             val open = Intent(ctx, bg.anastasov.izsledvaniya.MainActivity::class.java).putExtra("apt", "today").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

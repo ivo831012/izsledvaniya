@@ -179,12 +179,17 @@ object GLab {
                     if (e.blocked) return
                     return@runCatching
                 }
-                val ref = list(s).firstOrNull { "${slip.lab}:${it.id}" !in Store.glabDone } ?: return@runCatching
+                // Чакаме новия резултат: старите изследвания в сайта (отпреди картончето) не са новина.
+                val from = java.time.Instant.ofEpochMilli(slip.added).atZone(java.time.ZoneId.systemDefault()).toLocalDate().minusDays(45).toString()
+                val ref = list(s).firstOrNull { it.date >= from && "${slip.lab}:${it.id}" !in Store.glabDone } ?: return@runCatching
                 val p = pdfs(s, ref)
                 if (p.isEmpty()) return@runCatching
                 val t = save(slip.profileId, slip.lab, ref, text(ctx, p), slip.id) ?: return@runCatching
                 val bad = t.readings.count { it.status() == Status.LOW || it.status() == Status.HIGH }
                 val who = Store.profiles.firstOrNull { it.id == slip.profileId }?.name ?: ""
+                val crit = Critical.of(t)
+                if (crit.isNotEmpty()) Reminders.notify(ctx, t.id.hashCode() + 1, "Обади се на лекар днес" + (if (Store.profiles.size > 1) " · $who" else ""),
+                    crit.joinToString("\n") { "${it.name}: ${it.shown}. ${it.why}" })
                 Reminders.notify(ctx, t.id.hashCode(), "Резултатите от ${slip.lab} са готови" + (if (Store.profiles.size > 1) " · $who" else ""),
                     "${t.readings.size} показателя" + (if (bad > 0) ", $bad извън нормата" else ", всички в норма") + ". Отвори „Изследвания“.")
             }

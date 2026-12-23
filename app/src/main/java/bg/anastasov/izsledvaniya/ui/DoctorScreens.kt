@@ -32,6 +32,9 @@ private fun todos(pid: String): List<Todo> {
     val ctx = LocalContext.current
     return remember(pid, Store.tests.size, Store.visits.size, Store.vitals.size, Store.extra.size) {
         val out = ArrayList<Todo>()
+        bg.anastasov.izsledvaniya.data.Critical.now(pid).forEach { h ->
+            out += Todo(Ico.ALERT, "Обади се на лекар днес: ${h.name} ${h.shown}", h.why, true) { Ui.go(Screen.Marker(h.markerId)) }
+        }
         val drift = runCatching { Drift.of(pid) }.getOrDefault(emptyList())
         if (drift.isNotEmpty()) out += Todo(Ico.UP, "Влошава се: " + drift.take(3).joinToString(", ") { Markers.nameOf(it.markerId) },
             "3 поредни изследвания в лоша посока", drift.any { it.outside }) { Ui.go(Screen.Marker(drift.first().markerId)) }
@@ -59,7 +62,7 @@ private fun todos(pid: String): List<Todo> {
         val today = LocalDate.now().toString(); val in14 = LocalDate.now().plusDays(14).toString()
         Store.visitsOf(pid).filter { it.next != null && it.next >= today && it.next <= in14 }.minByOrNull { it.next!! }?.let { v ->
             val q = Questions.of(v.id).count { it.answer.isBlank() }
-            out += Todo(Ico.STETH, "Преглед на ${dateBg(v.next!!)}" + (v.specialty.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
+            out += Todo(Ico.STETH, "Преглед на ${dateBg(v.next!!)}" + (if (v.nextTime.isNotEmpty()) " в ${v.nextTime}" else "") + (v.specialty.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
                 if (q > 0) "$q въпроса към лекаря" else "Подготви въпросите към лекаря", false) { Ui.go(Screen.Visit(v.id)) }
         }
         if (HabitsStore.due(pid)) out += Todo(Ico.SMILE, "Навици – попълни за месеца", "Пушене, сън, движение, талия – за оценките на риска", false) { Ui.go(Screen.Habits) }

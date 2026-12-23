@@ -58,6 +58,22 @@ enum class Trend { BETTER, WORSE, SAME, NEW }
 
 class Change(val markerId: String, val now: Reading, val nowTest: LabTest, val before: Reading?, val trend: Trend, val streak: Int)
 
+/** Кое е скорошно: предупрежденията гледат само него, старите изследвания остават за историята и графиките. */
+object Recent {
+    const val YEARS = 2L
+    private const val NEWS_DAYS = 60L
+    private fun after(date: String, from: java.time.LocalDate) = runCatching { !java.time.LocalDate.parse(date).isBefore(from) }.getOrDefault(false)
+
+    /** До 2 години – влиза в „за внимание“, посоките, оценките на риска и въпросите към лекаря. */
+    fun ok(date: String) = after(date, java.time.LocalDate.now().minusYears(YEARS))
+
+    /** Новина ли е – само тогава излиза известие. Добавянето на стар лист не е. */
+    fun news(date: String) = after(date, java.time.LocalDate.now().minusDays(NEWS_DAYS))
+
+    /** Най-новите стойности на човека, без старите. */
+    fun latest(pid: String) = Store.latest(pid).filterValues { ok(it.second.date) }
+}
+
 /** What a new test changed, worst first: new values out of range, worse than before, out of range several times in a row. */
 object Alerts {
     fun forTest(t: LabTest): List<Pair<String, String>> {
@@ -65,11 +81,13 @@ object Alerts {
         for (r in t.readings) {
             val bad = r.status() == Status.LOW || r.status() == Status.HIGH
             val hist = Store.history(t.profileId, r.markerId).filter { it.second.date <= t.date && it.second.id != t.id }
-            val prev = hist.lastOrNull()?.first
+            val prev = hist.lastOrNull()?.first?.let { Units.to(it, r.unit) }
             val name = Markers.nameOf(r.markerId)
             val v = (r.text ?: fmt(r.value)) + if (r.unit.isNotEmpty()) " " + r.unit else ""
             val streak = 1 + hist.reversed().takeWhile { it.first.status() == Status.LOW || it.first.status() == Status.HIGH }.size
+            val crit = if (Critical.fresh(t.date)) Critical.of(r) else null
             when {
+                crit != null -> out += Triple(-1, r.markerId, "$name – опасно ${if (crit.high) "висока" else "ниска"} стойност: $v")
                 bad && prev != null && prev.status() == Status.OK -> out += Triple(0, r.markerId, "$name излезе от нормата: $v")
                 bad && streak >= 3 -> out += Triple(1, r.markerId, "$name е извън нормата $streak пъти подред: $v")
                 bad && prev != null && r.text == null && prev.text == null && Insights.distance(r) > Insights.distance(prev) * 1.1 + 0.02 ->
@@ -96,7 +114,8 @@ object Insights {
     }
 
     fun changes(profileId: String): List<Change> {
-        val latest = Store.latest(profileId)
+        // Ако има скорошни, обобщението е за тях; само стари – показва тях, вместо да е празно.
+        val latest = Recent.latest(profileId).ifEmpty { Store.latest(profileId) }
         return latest.map { (id, pair) ->
             val (now, t) = pair
             val hist = Store.history(profileId, id)

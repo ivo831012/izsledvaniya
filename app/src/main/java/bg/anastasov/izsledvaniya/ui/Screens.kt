@@ -349,6 +349,7 @@ fun TestScreen(id: String) {
                 BigButton("Редактирай", Ico.NOTE, onClick = { Ui.go(Screen.Review(Draft(t.readings, t.date, t.lab, t.source, null, editId = t.id))) },
                     modifier = Modifier.weight(1f), bg = C.blueSoft, fg = C.blueText)
             }
+            CriticalCard(t.readings, t.date, t.profileId)
             ExplainCard(t)
             AlertsCard(t)
             DerivedCard(t)
@@ -371,7 +372,9 @@ fun TestScreen(id: String) {
 /** What this test changed for the worse, with a tap to each marker. */
 @Composable
 fun AlertsCard(t: bg.anastasov.izsledvaniya.data.LabTest) {
-    val al = bg.anastasov.izsledvaniya.data.Alerts.forTest(t)
+    // Опасните стойности вече са в червената карта най-горе.
+    val crit = bg.anastasov.izsledvaniya.data.Critical.of(t).map { it.markerId }
+    val al = bg.anastasov.izsledvaniya.data.Alerts.forTest(t).filter { it.first !in crit }
     if (al.isEmpty()) return
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp)
     Column(Modifier.fillMaxWidth().clip(shape).background(C.redSoft).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -407,7 +410,7 @@ fun ExplainCard(t: bg.anastasov.izsledvaniya.data.LabTest) {
             append(". ")
             val systems = bad.map { Markers.sysOf(it.markerId).title }.distinct()
             if (systems.size == 1 && bad.size > 1) append("Всички са от една група — ${systems[0].lowercase()}. ")
-            val strong = bad.filter { bg.anastasov.izsledvaniya.data.Insights.distance(it) > 0.6 }
+            val strong = bad.filter { bg.anastasov.izsledvaniya.data.Insights.distance(it) > 0.6 || bg.anastasov.izsledvaniya.data.Critical.of(it) != null }
             if (strong.isNotEmpty()) append("Покажи резултата на лекар.") else append("Отклоненията са малки — често се оправят сами или с малки промени.")
         }
         val why = t.readings.flatMap { bg.anastasov.izsledvaniya.data.Personal.why(t.profileId, t, it.markerId) }

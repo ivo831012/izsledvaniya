@@ -32,7 +32,7 @@ class MainActivity : ComponentActivity() {
             prev?.uncaughtException(t, e)
         }
         Store.init(this)
-        runCatching { bg.anastasov.izsledvaniya.data.Reminders.schedule(this) }
+        runCatching { bg.anastasov.izsledvaniya.data.Reminders.schedule(this); bg.anastasov.izsledvaniya.data.Reminders.scheduleVisit(this) }
         handle(intent)
         bg.anastasov.izsledvaniya.ui.Theme.load(this)
         bg.anastasov.izsledvaniya.ui.Intro.init(this)
